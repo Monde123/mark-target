@@ -1,0 +1,81 @@
+{
+  "$schema": "https://mark-target.org/schemas/mapping-v1.json",
+  "version": "1.0",
+  "format_name": "blender_rigify",
+  "description": "Profil standard Blender Rigify (DEF bones)",
+  "target_standard": "StandardHumanoid55",
+  "parts": {
+    "torso": {
+      "Hips": "DEF-spine",
+      "Spine": "DEF-spine.001",
+      "Spine1": "DEF-spine.002",
+      "Spine2": "DEF-spine.003"
+    },
+    "head": {
+      "Neck": "DEF-spine.004",
+      "Head": "DEF-spine.006",
+      "Jaw": null,
+      "LeftEye": null,
+      "RightEye": null
+    },
+    "left_arm": {
+      "LeftShoulder": "DEF-shoulder.L",
+      "LeftArm": "DEF-upper_arm.L",
+      "LeftForeArm": "DEF-forearm.L",
+      "LeftHand": "DEF-hand.L"
+    },
+    "right_arm": {
+      "RightShoulder": "DEF-shoulder.R",
+      "RightArm": "DEF-upper_arm.R",
+      "RightForeArm": "DEF-forearm.R",
+      "RightHand": "DEF-hand.R"
+    },
+    "left_leg": {
+      "LeftUpLeg": "DEF-thigh.L",
+      "LeftLeg": "DEF-shin.L",
+      "LeftFoot": "DEF-foot.L",
+      "LeftToeBase": "DEF-toe.L"
+    },
+    "right_leg": {
+      "RightUpLeg": "DEF-thigh.R",
+      "RightLeg": "DEF-shin.R",
+      "RightFoot": "DEF-foot.R",
+      "RightToeBase": "DEF-toe.R"
+    },
+    "left_hand": {
+      "LeftHandThumb1": null,
+      "LeftHandThumb2": null,
+      "LeftHandThumb3": null,
+      "LeftHandIndex1": null,
+      "LeftHandIndex2": null,
+      "LeftHandIndex3": null,
+      "LeftHandMiddle1": null,
+      "LeftHandMiddle2": null,
+      "LeftHandMiddle3": null,
+      "LeftHandRing1": null,
+      "LeftHandRing2": null,
+      "LeftHandRing3": null,
+      "LeftHandPinky1": null,
+      "LeftHandPinky2": null,
+      "LeftHandPinky3": null
+    },
+    "right_hand": {
+      "RightHandThumb1": null,
+      "RightHandThumb2": null,
+      "RightHandThumb3": null,
+      "RightHandIndex1": null,
+      "RightHandIndex2": null,
+      "RightHandIndex3": null,
+      "RightHandMiddle1": null,
+      "RightHandMiddle2": null,
+      "RightHandMiddle3": null,
+      "RightHandRing1": null,
+      "RightHandRing2": null,
+      "RightHandRing3": null,
+      "RightHandPinky1": null,
+      "RightHandPinky2": null,
+      "RightHandPinky3": null
+    }
+  },
+  "unmapped_bones": []
+}

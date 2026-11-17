@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 import webbrowser
 import subprocess
 from pathlib import Path
@@ -78,7 +79,8 @@ def cmd_retarget(args, extra_args: list[str] | None = None):
     print(f"📁 Source       : {source_path} (format détecté: {source_type})")
     print(f"📁 Cible        : {target_path} (format détecté: {target_type})")
     print(f"🎯 Sortie       : {output_path}")
-    print(f"⚡ Paramètres   : auto-map={not args.no_automap}, cages={not args.no_cages}, ransac={not args.no_ransac}, temporal={not args.no_temporal}, smoothing={args.smoothing}")
+    map_info = f", map={args.custom_mapping}" if getattr(args, "custom_mapping", None) else ""
+    print(f"⚡ Paramètres   : auto-map={not args.no_automap}, cages={not args.no_cages}, ransac={not args.no_ransac}, temporal={not args.no_temporal}, smoothing={args.smoothing}{map_info}")
     if extra_args:
         print(f"➕ Options supp : {' '.join(extra_args)}")
     print("-" * 70)
@@ -96,6 +98,8 @@ def cmd_retarget(args, extra_args: list[str] | None = None):
         "--output", output_path,
     ]
 
+    if getattr(args, "custom_mapping", None):
+        cmd.extend(["--custom-mapping", str(args.custom_mapping)])
     if not args.no_automap:
         cmd.append("--auto-map")
     if not args.no_cages:
@@ -143,14 +147,114 @@ def cmd_demo(args):
 
 
 def cmd_view(args=None):
-    """Ouvre le visualiseur 3D WebGL dans le navigateur."""
+    """Ouvre le visualiseur 3D WebGL dans le navigateur (avec option serveur local anti-CORS)."""
     viewer_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "visualizer", "marker_viewer.html"))
     if not os.path.exists(viewer_path):
         print(f"❌ Visualiseur introuvable : {viewer_path}")
         return
-    url = f"file:///{viewer_path.replace(os.sep, '/')}"
-    print(f"🔭 Ouverture du visualiseur 3D : {url}")
-    webbrowser.open(url)
+
+    serve = getattr(args, "serve", False) if args else False
+    port = getattr(args, "port", 8080) if args else 8080
+
+    if serve:
+        import http.server
+        import socketserver
+        import threading
+        import socket
+
+        project_root = os.path.dirname(os.path.abspath(__file__))
+
+        class DiscretHandler(http.server.SimpleHTTPRequestHandler):
+            def __init__(self, *a, **kw):
+                super().__init__(*a, directory=project_root, **kw)
+            def log_message(self, format, *a):
+                pass  # Pas de flood de logs console
+
+        # Trouver un port disponible si 8080 est occupé
+        for test_port in range(port, port + 50):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if s.connect_ex(("127.0.0.1", test_port)) != 0:
+                    port = test_port
+                    break
+
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", port), DiscretHandler)
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        url = f"http://localhost:{port}/visualizer/marker_viewer.html"
+        print("=" * 70)
+        print(f"🌐 SERVEUR HTTP LOCAL ACTIF (Anti-CORS) : http://localhost:{port}")
+        print(f"🔭 Ouverture du visualiseur 3D WebGL : {url}")
+        print("=" * 70)
+        webbrowser.open(url)
+        print("ℹ️  Le serveur reste actif en arrière-plan. Appuyez sur Ctrl+C pour quitter.")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("\n🛑 Arrêt du serveur local.")
+            server.shutdown()
+    else:
+        url = f"file:///{viewer_path.replace(os.sep, '/')}"
+        print(f"🔭 Ouverture du visualiseur 3D : {url}")
+        webbrowser.open(url)
+
+
+def cmd_map(args):
+    """Gestion, génération et inspection des mappings par parties anatomiques."""
+    if not hasattr(args, "map_action") or not args.map_action:
+        print("Usage: target map {dump,inspect,list} ...")
+        return
+
+    from mappings.part_mapper import (
+        dump_template_for_asset,
+        inspect_coverage,
+        extract_bones_from_asset,
+        load_part_mapping,
+    )
+    from mappings.registry import MappingRegistry
+
+    if args.map_action == "dump":
+        out = dump_template_for_asset(args.asset, output_path=args.output)
+        print("=" * 70)
+        print(f"✅ Template JSON de mapping généré avec succès :")
+        print(f"📄 {out}")
+        print("=" * 70)
+        print("💡 Vous pouvez éditer les correspondances par parties anatomiques dans ce fichier")
+        print(f"   puis l'utiliser avec : target <source.bvh> {args.asset} --map {out}")
+
+    elif args.map_action == "inspect":
+        bones = extract_bones_from_asset(args.asset)
+        custom_map = None
+        if getattr(args, "custom_mapping", None):
+            custom_map = load_part_mapping(args.custom_mapping)
+
+        rep = inspect_coverage(bones, custom_map=custom_map)
+        print("=" * 70)
+        print(f"🔍 DIAGNOSTIC DE COUVERTURE ANATOMIQUE : {args.asset}")
+        if getattr(args, "custom_mapping", None):
+            print(f"📄 Mapping appliqué : {args.custom_mapping}")
+        print("=" * 70)
+        print(f"📊 Os détectés dans l'asset : {rep['total_bones_in_asset']}")
+        print(f"🎯 Os standards appariés  : {rep['total_mapped_bones']} / {rep['total_standard_bones']} ({rep['global_coverage_pct']}%)")
+        print("-" * 70)
+        for part_name, pinfo in rep["parts"].items():
+            stat_icon = "🟢 OK     " if pinfo["status"] == "OK" else ("🟡 PARTIEL" if pinfo["status"] == "PARTIAL" else "🔴 ABSENT ")
+            print(f"  {stat_icon} | {part_name:<11} : {pinfo['matched_count']:>2}/{pinfo['total']:<2} os ({pinfo['coverage_pct']:>5.1f}%)")
+            if pinfo["missing"] and len(pinfo["missing"]) <= 5:
+                print(f"              └─ Manquants : {', '.join(pinfo['missing'])}")
+        print("=" * 70)
+
+    elif args.map_action == "list":
+        profiles = MappingRegistry.list_profiles()
+        print("=" * 70)
+        print("📚 PROFILS DE MAPPING INTÉGRÉS DISPONIBLES :")
+        print("=" * 70)
+        for prof in profiles:
+            path = MappingRegistry.resolve_profile_path(prof)
+            print(f"  • {prof:<25} -> {path}")
+        print("-" * 70)
+        print("💡 Vous pouvez les utiliser directement avec : target source.bvh target.glb --map <nom_profil>")
+        print("=" * 70)
 
 
 def cmd_bench(args=None):
@@ -216,7 +320,7 @@ def cmd_eval(args):
 
 
 def main():
-    valid_subcommands = {"retarget", "demo", "view", "bench", "test", "eval"}
+    valid_subcommands = {"retarget", "demo", "view", "bench", "test", "eval", "map"}
     is_help_only = len(sys.argv) == 2 and sys.argv[1] in ("-h", "--help")
     has_subcmd = any(arg in valid_subcommands for arg in sys.argv[1:])
 
@@ -236,6 +340,7 @@ def main():
     p_retarget.add_argument("source", help="Fichier source d'animation (.bvh, .pk)")
     p_retarget.add_argument("target", help="Avatar 3D cible (.glb, .vrm, .bvh)")
     p_retarget.add_argument("-o", "--output", default=None, help="Chemin du fichier de sortie (déduit automatiquement si omis)")
+    p_retarget.add_argument("-m", "--map", "--mapping", dest="custom_mapping", default=None, help="Fichier JSON de mapping par parties ou nom de profil")
     p_retarget.add_argument("--source-type", choices=["bvh", "pk"], default=None, help="Type source (déduit automatiquement de l'extension)")
     p_retarget.add_argument("--target-type", choices=["mixamo", "vrm", "bvh"], default=None, help="Type cible (déduit automatiquement de l'extension)")
     p_retarget.add_argument("--smoothing", type=float, default=0.35, help="Facteur de lissage temporel SQUAD (défaut: 0.35)")
@@ -252,6 +357,8 @@ def main():
 
     # 3. view
     p_view = subparsers.add_parser("view", help="Ouvre le visualiseur WebGL 3D dans le navigateur")
+    p_view.add_argument("--serve", action="store_true", help="Lance un serveur HTTP local pour éliminer les restrictions CORS")
+    p_view.add_argument("--port", type=int, default=8080, help="Port du serveur HTTP local (défaut: 8080)")
     p_view.set_defaults(func=cmd_view)
 
     # 4. bench
@@ -259,7 +366,7 @@ def main():
     p_bench.set_defaults(func=cmd_bench)
 
     # 5. test
-    p_test = subparsers.add_parser("test", help="Lance la suite de 55 tests unitaires (pytest)")
+    p_test = subparsers.add_parser("test", help="Lance la suite de tests unitaires (pytest)")
     p_test.set_defaults(func=cmd_test)
 
     # 6. eval
@@ -270,6 +377,22 @@ def main():
     p_eval.add_argument("--export-json", default=None, help="Chemin d'export JSON des métriques")
     p_eval.add_argument("--no-stress", action="store_true", help="Désactive les stress-tests de perturbations")
     p_eval.set_defaults(func=cmd_eval)
+
+    # 7. map
+    p_map = subparsers.add_parser("map", help="Gestion et diagnostic des mappings JSON par parties anatomiques")
+    sp_map = p_map.add_subparsers(dest="map_action", help="Action sur les mappings")
+
+    p_map_dump = sp_map.add_parser("dump", help="Génère un template JSON de mapping à partir d'un asset 3D (.glb, .vrm, .bvh)")
+    p_map_dump.add_argument("asset", help="Fichier 3D modèle (.glb, .vrm, .bvh)")
+    p_map_dump.add_argument("-o", "--output", default=None, help="Fichier JSON de sortie (défaut: <asset>_mapping.json)")
+
+    p_map_inspect = sp_map.add_parser("inspect", help="Vérifie la couverture anatomique d'un modèle et/ou d'un fichier de mapping")
+    p_map_inspect.add_argument("asset", help="Fichier 3D modèle (.glb, .vrm, .bvh)")
+    p_map_inspect.add_argument("-m", "--map", "--mapping", dest="custom_mapping", default=None, help="Fichier JSON de mapping optionnel à évaluer")
+
+    p_map_list = sp_map.add_parser("list", help="Liste les profils de mapping prédéfinis intégrés")
+
+    p_map.set_defaults(func=cmd_map)
 
     # On utilise parse_known_args pour accepter les arguments supplémentaires passés au moteur
     args, unknown = parser.parse_known_args()

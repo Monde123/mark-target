@@ -1,0 +1,81 @@
+{
+  "$schema": "https://mark-target.org/schemas/mapping-v1.json",
+  "version": "1.0",
+  "format_name": "cmu_bvh",
+  "description": "Profil standard MoCap Biovision BVH / CMU",
+  "target_standard": "StandardHumanoid55",
+  "parts": {
+    "torso": {
+      "Hips": "hip",
+      "Spine": "Spine",
+      "Spine1": "Chest",
+      "Spine2": "UpperChest"
+    },
+    "head": {
+      "Neck": "Neck",
+      "Head": "Head",
+      "Jaw": "Jaw",
+      "LeftEye": null,
+      "RightEye": null
+    },
+    "left_arm": {
+      "LeftShoulder": "LeftShoulder",
+      "LeftArm": "LeftArm",
+      "LeftForeArm": "LeftForeArm",
+      "LeftHand": "LeftHand"
+    },
+    "right_arm": {
+      "RightShoulder": "RightShoulder",
+      "RightArm": "RightArm",
+      "RightForeArm": "RightForeArm",
+      "RightHand": "RightHand"
+    },
+    "left_leg": {
+      "LeftUpLeg": "LeftUpLeg",
+      "LeftLeg": "LeftLeg",
+      "LeftFoot": "LeftFoot",
+      "LeftToeBase": "LeftToeBase"
+    },
+    "right_leg": {
+      "RightUpLeg": "RightUpLeg",
+      "RightLeg": "RightLeg",
+      "RightFoot": "RightFoot",
+      "RightToeBase": "RightToeBase"
+    },
+    "left_hand": {
+      "LeftHandThumb1": "Left_Thumb_1",
+      "LeftHandThumb2": "Left_Thumb_2",
+      "LeftHandThumb3": "Left_Thumb_3",
+      "LeftHandIndex1": "Left_Index_1",
+      "LeftHandIndex2": "Left_Index_2",
+      "LeftHandIndex3": "Left_Index_3",
+      "LeftHandMiddle1": "Left_Middle_1",
+      "LeftHandMiddle2": "Left_Middle_2",
+      "LeftHandMiddle3": "Left_Middle_3",
+      "LeftHandRing1": "Left_Ring_1",
+      "LeftHandRing2": "Left_Ring_2",
+      "LeftHandRing3": "Left_Ring_3",
+      "LeftHandPinky1": "Left_Pinky_1",
+      "LeftHandPinky2": "Left_Pinky_2",
+      "LeftHandPinky3": "Left_Pinky_3"
+    },
+    "right_hand": {
+      "RightHandThumb1": "Right_Thumb_1",
+      "RightHandThumb2": "Right_Thumb_2",
+      "RightHandThumb3": "Right_Thumb_3",
+      "RightHandIndex1": "Right_Index_1",
+      "RightHandIndex2": "Right_Index_2",
+      "RightHandIndex3": "Right_Index_3",
+      "RightHandMiddle1": "Right_Middle_1",
+      "RightHandMiddle2": "Right_Middle_2",
+      "RightHandMiddle3": "Right_Middle_3",
+      "RightHandRing1": "Right_Ring_1",
+      "RightHandRing2": "Right_Ring_2",
+      "RightHandRing3": "Right_Ring_3",
+      "RightHandPinky1": "Right_Pinky_1",
+      "RightHandPinky2": "Right_Pinky_2",
+      "RightHandPinky3": "Right_Pinky_3"
+    }
+  },
+  "unmapped_bones": []
+}

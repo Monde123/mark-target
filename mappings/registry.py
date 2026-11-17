@@ -8,6 +8,7 @@ Permet également le chargement dynamique de mappings personnalisés (JSON ou di
 from __future__ import annotations
 import json
 import os
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from mappings.standard_humanoid import (
@@ -21,6 +22,7 @@ from mappings.standard_humanoid import (
     BVH_TO_STANDARD,
     STANDARD_TO_BVH,
 )
+from mappings.part_mapper import load_part_mapping
 
 
 class MappingRegistry:
@@ -37,39 +39,44 @@ class MappingRegistry:
         cls._direct_mappings[key] = dict(mapping)
 
     @classmethod
+    def resolve_profile_path(cls, profile_name_or_path: str) -> Optional[str]:
+        """Résout le chemin d'un profil soit via chemin direct, soit dans mappings/profiles/."""
+        p = Path(profile_name_or_path)
+        if p.is_file():
+            return str(p.resolve())
+
+        # Recherche dans mappings/profiles
+        profiles_dir = Path(__file__).parent / "profiles"
+        candidates = [
+            profiles_dir / profile_name_or_path,
+            profiles_dir / f"{profile_name_or_path}.json",
+            profiles_dir / f"{profile_name_or_path.lower()}.json",
+        ]
+        for c in candidates:
+            if c.is_file():
+                return str(c.resolve())
+        return None
+
+    @classmethod
+    def list_profiles(cls) -> List[str]:
+        """Retourne la liste des profils intégrés disponibles."""
+        profiles_dir = Path(__file__).parent / "profiles"
+        if not profiles_dir.is_dir():
+            return []
+        return sorted([f.stem for f in profiles_dir.glob("*.json")])
+
+    @classmethod
     def register_from_json(cls, json_path: str, source_format: str, target_format: str) -> Dict[str, str]:
         """
-        Charge et enregistre un mapping personnalisé depuis un fichier JSON.
-        
-        Format attendu dans le fichier JSON :
-        {
-            "nom_os_source_1": "nom_os_cible_1",
-            "nom_os_source_2": "nom_os_cible_2"
-        }
-        ou
-        {
-            "source_format": "custom_rig",
-            "target_format": "mixamo",
-            "mapping": { ... }
-        }
+        Charge et enregistre un mapping personnalisé depuis un fichier JSON
+        (supporte format structuré par parties, conteneur 'mapping', ou dictionnaire plat).
         """
-        if not os.path.exists(json_path):
+        resolved_path = cls.resolve_profile_path(json_path)
+        if not resolved_path:
             raise FileNotFoundError(f"Fichier de mapping introuvable : {json_path}")
-        
-        with open(json_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
 
-        mapping: Dict[str, str] = {}
-        if isinstance(data, dict):
-            if "mapping" in data and isinstance(data["mapping"], dict):
-                mapping = data["mapping"]
-                # Détection optionnelle des formats déclarés dans le JSON
-                source_format = data.get("source_format", source_format)
-                target_format = data.get("target_format", target_format)
-            else:
-                mapping = {str(k): str(v) for k, v in data.items() if not k.startswith("_")}
-        else:
-            raise ValueError(f"Le fichier JSON de mapping doit contenir un objet/dictionnaire, reçu {type(data)}")
+        # Utilise load_part_mapping pour supporter les parties anatomiques et formats plats
+        mapping = load_part_mapping(resolved_path)
 
         cls.register(source_format, target_format, mapping)
         return mapping

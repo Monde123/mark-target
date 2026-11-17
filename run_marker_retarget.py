@@ -71,9 +71,10 @@ def main():
         }.items()
         if value is not None
     }
+    custom_map_dict = None
     if args.custom_mapping:
-        MappingRegistry.register_from_json(args.custom_mapping, args.source_type, args.target_type)
-        print(f"[mark-target] Mapping personnalise applique depuis {args.custom_mapping}")
+        custom_map_dict = MappingRegistry.register_from_json(args.custom_mapping, args.source_type, args.target_type)
+        print(f"[mark-target] Mapping personnalise applique depuis {args.custom_mapping} ({len(custom_map_dict)} correspondances)")
 
     print(f"[mark-target] Chargement du squelette cible ({args.target_type}): {args.target}")
     if args.target_type == "mixamo":
@@ -104,7 +105,7 @@ def main():
 
     # Résolution du mapping (explicite, auto-map ou fallback automatique)
     align_map = {}
-    if args.auto_map:
+    if args.auto_map or args.custom_mapping:
         mapper = BufferRigMapper(
             source_bones=list(sequence.rest_markers.keys()),
             target_bones=list(skeleton.parents.keys()),
@@ -112,17 +113,19 @@ def main():
             target_rest_positions=getattr(skeleton, "rest_positions", None),
             source_parents=getattr(sequence, "parents", {}),
             target_parents=skeleton.parents,
+            custom_mapping=custom_map_dict,
         )
         mapping = mapper.get_source_to_target_bone_map()
         align_map = {
             tgt: mapper.get_source_to_target_alignment(src, tgt)
             for src, tgt in mapping.items()
         }
-        print(f"[mark-target] Auto-Mapper activé : {len(mapping)} os appariés via l'ossature tampon.")
+        mode_str = "Auto-Mapper + Mapping Personnalisé" if args.custom_mapping else "Auto-Mapper"
+        print(f"[mark-target] {mode_str} activé : {len(mapping)} os appariés via l'ossature tampon.")
     else:
         mapping = MappingRegistry.get_mapping(args.source_type, args.target_type)
         hits = _mapping_hits(sequence.rest_markers, mapping, skeleton.parents)
-        if len(hits) == 0 and not args.custom_mapping:
+        if len(hits) == 0:
             print("[mark-target] Aucun os apparié par la table par défaut. Bascule automatique sur l'Auto-Mapper...")
             mapper = BufferRigMapper(
                 source_bones=list(sequence.rest_markers.keys()),

@@ -191,9 +191,36 @@ class BufferRigMapper:
         target_rest_positions: Optional[Dict[str, np.ndarray]] = None,
         source_parents: Optional[Dict[str, Optional[str]]] = None,
         target_parents: Optional[Dict[str, Optional[str]]] = None,
+        custom_mapping: Optional[Dict[str, str]] = None,
     ):
         self.source_to_standard = AutoBoneIdentifier.map_skeleton(source_bones)
         self.target_to_standard = AutoBoneIdentifier.map_skeleton(target_bones)
+        self.direct_custom_map: Dict[str, str] = {}
+
+        if custom_mapping:
+            # Surcharge personnalisée prioritaire
+            std_set = set(STANDARD_HUMANOID_BONES)
+            for k, v in custom_mapping.items():
+                if v in std_set:
+                    if k in target_bones:
+                        self.target_to_standard[k] = v
+                    elif k in source_bones:
+                        self.source_to_standard[k] = v
+                    else:
+                        # Si nom approché (casse différente)
+                        matched_tgt = [b for b in target_bones if b.lower() == k.lower()]
+                        matched_src = [b for b in source_bones if b.lower() == k.lower()]
+                        if matched_tgt:
+                            self.target_to_standard[matched_tgt[0]] = v
+                        elif matched_src:
+                            self.source_to_standard[matched_src[0]] = v
+                        else:
+                            # Par défaut, assume cible
+                            self.target_to_standard[k] = v
+                elif k in source_bones and v in target_bones:
+                    # Correspondance directe source -> cible
+                    self.direct_custom_map[k] = v
+
         self.standard_to_target = {std: tgt for tgt, std in self.target_to_standard.items()}
 
         # Résolution anatomique : si la source a Shoulder mais pas Arm séparé (bras à 2 segments),
@@ -270,6 +297,8 @@ class BufferRigMapper:
         for src_bone, std_bone in self.source_to_standard.items():
             if std_bone in self.standard_to_target:
                 direct[src_bone] = self.standard_to_target[std_bone]
+        # Priorité absolue aux mappings directs explicitement déclarés
+        direct.update(self.direct_custom_map)
         return direct
 
     def get_source_to_target_alignment(self, src_bone: str, tgt_bone: str) -> np.ndarray:

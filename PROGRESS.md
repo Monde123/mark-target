@@ -1,8 +1,8 @@
 # 📈 JOURNAL DE PROGRESSION & ÉTAT DU PROJET (`PROGRESS.md`)
 
-> **Dernière mise à jour :** 16 Novembre 2026 (Fin de session)  
+> **Dernière mise à jour :** 17 Novembre 2026  
 > **Branche active :** `dev` (Synchronisée sur `origin/dev`)  
-> **Santé globale du projet :** 🟢 **100% Validé (55/55 tests unitaires PASS)**  
+> **Santé globale du projet :** 🟢 **100% Validé (63/63 tests unitaires PASS)**  
 > **Score Qualité Retargeting :** 🏆 **80.4 / 100 — Mention A (Production-Grade)**  
 
 ---
@@ -62,13 +62,13 @@ Au cours de cette session intensive, le projet `mark_target` est passé d'un pro
 | **Mémoire Temporelle** | `retargeting/temporal_state.py` | 🟢 Validé | Verrouillage antipodal $\mathbb{S}^3$ + extrapolation inertielle $\mathfrak{so}(3)$. |
 | **Lissage Sphérique** | `retargeting/smoothing.py` | 🟢 Validé | Splines SQUAD $C^2$ avec points tangents $s_i$. |
 | **Alignement Poses** | `mappings/auto_mapper.py` | 🟢 Validé | Conjugaison vectorielle A-Pose $\leftrightarrow$ T-Pose opérationnelle. |
-| **Mapping Rigs** | `mappings/auto_mapper.py` | 🟡 Partiel | **Basé sur les noms (regex textuelles).** Ne supporte pas encore les os anonymes. |
+| **Mapping Rigs & Profils** | `mappings/auto_mapper.py`, `mappings/part_mapper.py` | 🟢 Validé | Format déclaratif par parties (8 groupes), 6 profils intégrés, template dump/inspect. |
 | **Adaptateur BVH** | `adapters/bvh_adapter.py`, `bvh_parse.py` | 🟢 Validé | Extraction de repos par `_zero_motion` + export sub-angulaire. |
 | **Adaptateur glTF** | `adapters/gltf_mixamo_adapter.py` | 🟢 Validé | Respect strict du Bind Pose + encodage binaire GLB complet. |
 | **Adaptateur Vision** | `adapters/hybrik_pk_adapter.py` | 🟢 Validé | Extraction de `pred_xyz_jts` ou repli canonique 55 os. |
-| **CLI & Wrappers** | `cli.py`, `target.*` | 🟢 Validé | Commandes en 1 ligne (`target retarget/demo/eval/bench/test/view`). |
+| **CLI & Wrappers** | `cli.py`, `target.*` | 🟢 Validé | Commandes en 1 ligne (`target retarget/demo/eval/bench/test/view/map`). |
 | **Banc Qualité** | `benchmark/quality_evaluator.py` | 🟢 Validé | Scorecard /100 normé (MPJPE, rigidité, jerk, stress tests). |
-| **Observateur 3D** | `visualizer/marker_viewer.html` | 🟢 Validé | Three.js WebGL interactif avec GLTFLoader et X-ray slider. |
+| **Observateur 3D** | `visualizer/marker_viewer.html` | 🟢 Validé | Three.js WebGL interactif + serveur HTTP local `target view --serve` (anti-CORS). |
 
 ---
 

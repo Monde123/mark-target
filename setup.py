@@ -12,6 +12,7 @@ setup(
             "visualizer/*.html",
             "visualizer/*.js",
             "visualizer/*.json",
+            "mappings/profiles/*.json",
         ],
     },
     include_package_data=True,
