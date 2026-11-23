@@ -23,6 +23,7 @@ from mappings.standard_humanoid import (
     STANDARD_HUMANOID_PARENTS,
 )
 from mappings.buffer_armature import CanonicalBufferArmature
+from mappings.topological_mapper import TopologicalGeometricIdentifier
 
 
 class AutoBoneIdentifier:
@@ -193,8 +194,35 @@ class BufferRigMapper:
         target_parents: Optional[Dict[str, Optional[str]]] = None,
         custom_mapping: Optional[Dict[str, str]] = None,
     ):
+        self.source_rest_pos = source_rest_positions or {}
+        self.target_rest_pos = target_rest_positions or {}
+        self.source_parents = source_parents or {}
+        self.target_parents = target_parents or {}
+
+        # 1. Tentative par identification sémantique standard (Tier 1)
         self.source_to_standard = AutoBoneIdentifier.map_skeleton(source_bones)
         self.target_to_standard = AutoBoneIdentifier.map_skeleton(target_bones)
+
+        # 2. Repli topologique et géométrique si la nomenclature est anonyme ou incomplète (Tier 2)
+        essential_bones = {"Hips", "LeftArm", "RightArm", "LeftUpLeg", "RightUpLeg"}
+        if len(self.source_to_standard) < 5 or not essential_bones.issubset(set(self.source_to_standard.values())):
+            if self.source_parents and self.source_rest_pos:
+                topo_src = TopologicalGeometricIdentifier.map_skeleton_topological(
+                    source_bones, self.source_parents, self.source_rest_pos
+                )
+                for b, std in topo_src.items():
+                    if b not in self.source_to_standard:
+                        self.source_to_standard[b] = std
+
+        if len(self.target_to_standard) < 5 or not essential_bones.issubset(set(self.target_to_standard.values())):
+            if self.target_parents and self.target_rest_pos:
+                topo_tgt = TopologicalGeometricIdentifier.map_skeleton_topological(
+                    target_bones, self.target_parents, self.target_rest_pos
+                )
+                for b, std in topo_tgt.items():
+                    if b not in self.target_to_standard:
+                        self.target_to_standard[b] = std
+
         self.direct_custom_map: Dict[str, str] = {}
 
         if custom_mapping:
@@ -232,11 +260,6 @@ class BufferRigMapper:
                 src_sh = [s for s, std in self.source_to_standard.items() if std == sh_std]
                 if src_sh:
                     self.source_to_standard[src_sh[0]] = arm_std
-
-        self.source_rest_pos = source_rest_positions or {}
-        self.target_rest_pos = target_rest_positions or {}
-        self.source_parents = source_parents or {}
-        self.target_parents = target_parents or {}
 
         # Pré-rotations d'alignement de pose au repos
         self.source_align_rotations: Dict[str, np.ndarray] = {}
