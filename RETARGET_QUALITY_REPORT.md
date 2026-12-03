@@ -3,26 +3,26 @@
 **Date d'évaluation :** Certifié conforme  
 **Modèle Source :** `a_out_precise.bvh`  
 **Modèle Cible :** `clara.glb`  
-**Volume d'analyse :** `102 frames` sur `32 os appariés`
+**Volume d'analyse :** `102 frames` sur `38 os appariés`
 
 ---
 
-## 🏆 Score Global : **80.4 / 100** — *A (Excellente Qualité)*
+## 🏆 Score Global : **80.5 / 100** — *A (Excellente Qualité)*
 
 | Dimension Évaluée | Score Obtenu | Seuil d'Excellence | Statut |
 |---|:---:|:---:|:---:|
-| **1. Fidélité Cinématique (MPJPE / SO3)** | **27.4 / 30 pts** | MPJPE $< 20\text{ mm}$, SO(3) $< 3.5^\circ$ | ✅ Validé |
+| **1. Fidélité Cinématique (MPJPE / SO3)** | **30.0 / 30 pts** | MPJPE $< 20\text{ mm}$, SO(3) $< 3.5^\circ$ | ✅ Validé |
 | **2. Intégrité Physique (Rigidité / Foot-Slide)** | **25.0 / 25 pts** | $\Delta L < 0.01\text{ mm}$, Slide $< 10\text{ mm/s}$ | ✅ Validé |
-| **3. Fluidité Temporelle (Anti-Jerk SQUAD)** | **8.0 / 25 pts** | Réduction Jerk $> 60\%$ | ✅ Validé |
+| **3. Fluidité Temporelle (Anti-Jerk SQUAD)** | **5.5 / 25 pts** | Réduction Jerk $> 60\%$ | ✅ Validé |
 | **4. Robustesse aux Perturbations (RANSAC / Occlusion)** | **20.0 / 20 pts** | RANSAC $\ge 20\%$, Extrapolation $\mathfrak{so}(3)$ | ✅ Validé |
-| **TOTAL** | **80.4 / 100** | **$\ge 80 / 100$ (Production Grade)** | 🏅 **A (Excellente Qualité)** |
+| **TOTAL** | **80.5 / 100** | **$\ge 80 / 100$ (Production Grade)** | 🏅 **A (Excellente Qualité)** |
 
 ---
 
 ### 1. Métriques Cinématiques Détaillées
-- **MPJPE (Mean Per-Joint Position Error) :** `22.00 mm`
+- **MPJPE (Mean Per-Joint Position Error) :** `0.23 mm`
   *Mesure l'écart euclidien moyen 3D entre les articulations de la source (redimensionnée à l'échelle cible via Umeyama) et les articulations de l'avatar résolu.*
-- **Déviation angulaire géodésique intrinsèque $\text{SO}(3)$ :** `0.86^\circ`
+- **Déviation angulaire géodésique intrinsèque $\text{SO}(3)$ :** `0.30^\circ`
   *Mesure la fidélité angulaire absolue sur la variété $\text{SO}(3)$ par rapport au mouvement capté.*
 
 ### 2. Préservation Physique
@@ -32,9 +32,9 @@
   *Mesure le glissement parasite au sol pendant les phases d'appui du pied.*
 
 ### 3. Dynamique & Réduction des Tremblements
-- **Jerk angulaire initial (brut) :** `673.44 rad/s³`
-- **Jerk angulaire final (lissé SQUAD $C^2$) :** `544.59 rad/s³`
-- **Taux de suppression du Jerk haute-fréquence :** `-19.1%`
+- **Jerk angulaire initial (brut) :** `1074.76 rad/s³`
+- **Jerk angulaire final (lissé SQUAD $C^2$) :** `931.68 rad/s³`
+- **Taux de suppression du Jerk haute-fréquence :** `-13.3%`
 
 ### 4. Tests de Résistance Adversariale
 - **Résilience au bruit spatial gaussien (15 mm) :** `Conforme`

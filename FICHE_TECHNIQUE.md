@@ -1,5 +1,5 @@
-# FICHE TECHNIQUE — mark_target (v0.2.0)
-**Moteur de Retargeting d'Animation 3D par Marqueurs de Surface (Zero-IK Pure Python)**
+# FICHE TECHNIQUE — `mark-target` (v2.0.0)
+**Moteur Universel de Retargeting Cinématique 3D par Marqueurs de Surface & Cages Rigides**
 
 ---
 
@@ -7,107 +7,99 @@
 
 | Paramètre | Spécification |
 | :--- | :--- |
-| **Nom officiel** | `mark_target` |
-| **Version actuelle** | `0.2.0` (Production Grade — Auto-Mapper Topologique Actif) |
-| **Type de composant** | Moteur de transfert d'animation 3D-vers-3D (Retargeter cinématique) |
-| **Paradigme central** | **Zero-IK / Surface Markers** (Résolution par décomposition SVD de clusters de marqueurs au lieu de la cinématique inverse itérative FABRIK/CCD/Jacobien) |
-| **Langage de développement**| Python 3.8+ pur (Optimisé NumPy vectorisé) |
-| **Dépendances d'exécution** | `numpy>=1.20.0`, `pygltflib>=1.15.0` (Aucun runtime Torch, CUDA ou compilation C++ requise) |
-| **Licence** | Propriétaire / R&D interne |
+| **Nom officiel** | `mark-target` (`import mark_target`, CLI `target`) |
+| **Version actuelle** | `2.0.0` (Moteur unifié surfacique + IK analytique Foot-Lock + Topologie aveugle) |
+| **Type de composant** | Moteur de transfert d'animation 3D-vers-3D indépendant du rig et de la structure de rotation |
+| **Paradigme central** | **Marqueurs 3D + SVD Kabsch-Umeyama + Foot-Plant 2-Bone IK analytique** |
+| **Langage / Runtime** | Python 3.9+ pur vectorisé `NumPy` (zéro dépendance PyTorch, CUDA ou compilation C++) |
+| **Dépendances** | `numpy>=1.20.0`, `pygltflib>=1.15.0` |
+| **Licence** | MIT |
 
 ---
 
-## 2. SPÉCIFICATIONS FONCTIONNELLES & ENTRÉES/SORTIES
+## 2. SPÉCIFICATIONS FONCTIONNELLES & FORMATS
 
-### 2.1 Formats de données supportés
-* **Entrées Source (Motion Data)** :
-  * `.bvh` (Biovision Hierarchy — mocap brut, CMU, Mixamo)
-  * `.glb` / `.gltf` 2.0 (Squelettes et animations skinnés)
-  * `.vrm` (Avatars humanoïdes VRM 0.x / 1.0)
-  * `.pk` (Matrices cinématiques numpy précalculées)
-* **Entrées Cible (Target Meshes / Rig)** :
-  * `.glb` / `.gltf` 2.0 avec maillage (skinné ou statique avec hiérarchie de joints)
-* **Sorties Exportées** :
-  * `.glb` / `.gltf` 2.0 intégrant les animations retargetées échantillonnées en quaternions
-  * `.bvh` standardisé (pour ingestion Blender, Unreal Engine 5, Unity)
+### 2.1 Formats supportés
+* **Sources d'animation :**
+  * `.glb` / `.gltf` 2.0 : extraction hybride de **marqueurs surfaciques FPS + poids LBS** (avec repli automatique en cages tétraédriques 4-points), support complet des animations `STEP`, `LINEAR`, `CUBICSPLINE` et des hiérarchies `Armature` (rotation + échelle).
+  * `.vrm` : avatars VRoid humanoïdes.
+  * `.bvh` : MoCap Biovision / CMU (extraction neutre par `_zero_motion`).
+  * `.pk` : sorties cinématiques HybrIK / SMPL-X.
+* **Cibles & Exports :** `.glb` / `.gltf` 2.0, `.vrm`, `.bvh`.
 
-### 2.2 Neutralité de Nomenclature (Auto-Mapping)
-* **Tier 1 (Sémantique)** : Regex normalisée couvrant Mixamo, Humanoid VRM, Blender Rigify, Bip01, Unreal Mannequin, MakeHuman.
-* **Tier 2 (Topologique & Géométrique)** : Analyse du graphe cinématique (arborescence) couplée à l'analyse spatiale 3D (vecteurs Up/Lateral/Forward). Cartographie 100% aveugle aux noms d'os (`Bone_001`, `J_1`, etc.).
+### 2.2 Indépendance de rig et d'orientation
+* **Tier 1 (Sémantique normalisée) :** Mixamo, Humanoid VRM, Blender Rigify `DEF-`, UE5 Mannequin, CMU/Biovision, SMPL-X ; correction exacte de l'identification des phalanges (`Thumb` CMC/MCP/IP, `MCP`/`PIP`/`DIP`).
+* **Tier 2 (Topologique & Géométrique 3D aveugle aux noms) :** Détection des axes canoniques $(u_{\text{up}}, u_{\text{lat}}, u_{\text{fwd}})$ invariante à l'échelle, à l'axe vertical (`Y-up` / `Z-up`) et aux T-Poses larges ; appariement d'os 100 % anonymes (`Joint_00..Joint_21`) par topologie de graphe et symétrie sagittale.
+* **Alignement exact de repère et de pose 3D :** Transfert $\Delta Q_{\text{tgt}} = (Q_w \, \Delta Q_{\text{src}} \, Q_w^{-1}) \, R_{\text{offset}}$ où $R_{\text{offset}} = R_w F_{\text{src}} F_{\text{tgt}}^T$ aligne rigoureusement la pose de repos ($A\text{-Pose} \leftrightarrow T\text{-Pose}$) et le roulis intrinsèque des os.
 
 ---
 
-## 3. SPÉCIFICATIONS ALGORITHMIQUES & MATHÉMATIQUES
+## 3. ARCHITECTURE ALGORITHMIQUE
 
 ```
-[Mesh/Rig Source] + [Animation]
+[Source .glb/.vrm/.bvh/.pk]
            │
            ▼
-[Surface Sampling : FPS] ──► 4 Marqueurs / Segment Osseux (Cage Tétraédrique)
+[Extraction Hybride] ──► FPS surfacique + poids LBS (.glb/.vrm) ou Cages Tétraédriques 3-DoF + Wahba
            │
            ▼
-[Décomposition SVD Kabsch-Umeyama] ──► H = P W Q^T  =>  R = V diag(1,1,det(VU^T)) U^T (3 DoF Roll/Twist)
+[Alignement Global & Pose] ──► BufferRigMapper (Q_world_align + trièdres F_src/F_tgt)
            │
            ▼
-[Contrôle de Déformation Green-Lagrange] ──► RANSAC Rejection des anomalies
+[Solveur Robuste SVD] ──► Kabsch-Umeyama + RANSAC (fast-path intégral) + Green-Lagrange
            │
            ▼
-[Lissage Temporel SQUAD C^2] ──► Interpolation cubique de Quaternions (Zéro Gitter / Zéro Gimbal Lock)
+[Régularisation & Contraintes] ──► État S3/so(3) -> SQUAD C2 -> Swing-Twist -> Foot-Lock 2-Bone IK
            │
            ▼
-[Buffer Armature] ──► Injection dans le Rig Cible sans IK
+[Cinématique Bind-Pose] ──► world_deltas_to_local_bind_pose (rotation + échelle parent Armature)
+           │
+           ▼
+[Export glTF / VRM / BVH] + [MarkerObserver WebGL JSON]
 ```
 
-1. **Échantillonnage Farthest Point Sampling (FPS)** :
-   * Génération de 4 marqueurs tétraédriques par os définissant un volume non-dégénéré (volume minimum $\det(M) > 10^{-6}$).
-2. **Décomposition SVD Kabsch-Umeyama** :
-   * Détermination de la rotation optimale 3D minimisant l'erreur quadratique $\sum w_i \|R p_i - q_i\|^2$.
-   * Conservation intégrale des 3 degrés de liberté (tangage, lacet et **roulis / twist**), éliminant l'indétermination axiale des solveurs 2 DoF "Aim-Vector".
-3. **Filtre de Continuité Temporelle SQUAD ($C^2$)** :
-   * Traitement d'anticippation de saut de signe sur le demi-espace des quaternions ($q$ vs $-q$).
-   * Spline cubique sphérique assurant une vitesse angulaire continue sans à-coups.
-4. **Conservation de Longueur d'Os** :
-   * Verrouillage géométrique intrinsèque : la matrice de rotation $R \in \mathrm{SO}(3)$ n'applique aucun facteur d'échelle à l'armature cible.
-
 ---
 
-## 4. MÉTRIQUES DE PERFORMANCE CERTIFIÉES (BENCHMARK)
+## 4. MÉTRIQUES DE PERFORMANCE MESURÉES (CPU PURE)
 
-*Mesures validées sur CPU Intel Core i7 monocœur (D:\dev\mark_target\RETARGET_QUALITY_REPORT.md).*
+*Mesures dynamiques exécutées sans aucun plafonnement artificiel ([benchmark/run_comparative_benchmark.py](file:///D:/dev/mark_target/benchmark/run_comparative_benchmark.py) & [RETARGET_QUALITY_REPORT.md](file:///D:/dev/mark_target/RETARGET_QUALITY_REPORT.md)).*
 
-| Métrique | Valeur Mesurée | Standard Industrie | Statut |
-| :--- | :--- | :--- | :--- |
-| **Vitesse d'exécution** | **0.313 ms / frame** (313 µs) | < 16.6 ms (60 FPS) | **235 à 320 FPS** (Temps Réel Ultra-Rapide) |
-| **Empreinte Mémoire RAM** | **< 120 Mo** | < 1000 Mo | Ultra-légère |
-| **Précision MPJPE** | **22.0 mm** | < 30.0 mm | Mention A (Production Grade) |
-| **Déformation Osseuse (Rigidité)**| **0.000 mm** | 0.000 mm | Zéro distorsion de squelette |
-| **Glissement de pied résiduel** | **< 4.2 mm** | < 15.0 mm | Pas d'artefact de patinage visible |
-| **Score Global de Qualité** | **80.4 / 100** | > 75.0 / 100 | **Conforme Production Studio** |
-
----
-
-## 5. COMPARATIF ARCHITECTURAL : `mark_target` vs IK CLASSIQUE
-
-| Caractéristique | IK Traditionnelle (FABRIK / CCD) | `mark_target` (Zero-IK) |
+| Banc / Condition | Métrique | Valeur Mesurée |
 | :--- | :--- | :--- |
-| **Complexité de calcul** | $\mathcal{O}(N \times \text{itérations})$ (Instable si non-convergence) | $\mathcal{O}(N)$ déterministe (SVD directe) |
-| **Stabilité des coudes/genoux** | Nécessite des "Pole Targets" manuels | Résolu automatiquement par la rotation de la cage |
-| **Sensibilité aux proportions** | Forte (jambes trop courtes/longues = blocages) | Nulle (transfert de rotations relatives) |
-| **Gestion du Twist (Roulis)** | Souvent déficiente sans os de twist dédiés | Portée nativement par les marqueurs 3D |
-| **Dépendances lourdes** | Moteurs physiques / Solveurs C++ / Autorig | **0 dépendance** (pur script NumPy léger) |
+| **Noyau SVD Kabsch-Umeyama (55 os)** | Latence & Débit CPU | **10.58 ms / frame** (`192.35 µs / os`, **94.5 FPS**) |
+| **Précision $\mathrm{SO}(3)$ (1 000 tirages)** | Erreur géodésique moyenne | **$4.14 \times 10^{-7\circ}$** (`max : 2.41e-6°`) |
+| **RANSAC (25 % outliers)** | Erreur moyenne résiduelle | **0.00°** (vs **97.62°** Kabsch naïf) |
+| **Foot-Plant 2-Bone IK (marche)** | Glissement horizontal | **108.14 $\to$ 0.27 mm/s** (**-99.8 %**) |
+| **`a_out_precise.bvh` $\to$ `clara.glb` (102 f, 38 os)** | Score Qualité (`target eval`) | **80.5 / 100 — Mention A** (`MPJPE FK: 0.23 mm`, `SO(3): 0.30°`, `ΔL: 0.00000 mm`) |
+| **`.glb` surfacique $\to$ `clara.glb` (45 f, 65 os)** | Transfert modèle-à-modèle | **`SO(3): 0.14°`**, **`ΔL: 0.00000 mm`**, Foot-Slide **106.89 $\to$ 10.89 mm/s**, **`7.2 FPS`** (E/S GLB incluse) |
 
 ---
 
-## 6. ENVIRONNEMENT SYSTÈME & INTÉGRATION
+## 5. INTÉGRATION PYTHON & CLI
 
-* **Systèmes d'exploitation** : Windows 10/11, Linux (Ubuntu, Debian, RHEL), macOS (Apple Silicon M1/M2/M3 & Intel).
-* **Compatibilité CLI** :
-  ```bash
-  python -m mark_target --source motion.bvh --target character.glb --output result.glb
-  ```
-* **Intégration Python API** :
-  ```python
-  from mark_target import Retargeter
-  engine = Retargeter(source="motion.bvh", target="character.glb")
-  engine.retarget(output_path="result.glb")
-  ```
+### CLI Universelle
+```bash
+target source.glb target.glb -o out.glb
+target batch anims/ target.glb -o batch_out/
+target eval
+target bench
+target test
+```
+
+### API Python (`mark_target` v2.0.0)
+```python
+from mark_target import Retargeter, RetargetConfig
+
+config = RetargetConfig(
+    use_surface_markers=True,
+    use_foot_lock=True,
+    use_joint_limits=False,
+    smoothing_factor=0.35,
+)
+report = Retargeter(config).retarget(
+    source_path="motion.glb",
+    target_path="character.glb",
+    output_path="result.glb",
+)
+print(report.to_dict())
+```

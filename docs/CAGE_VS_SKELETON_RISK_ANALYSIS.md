@@ -53,8 +53,7 @@ Pris isolément avec son approche actuelle (Marqueurs de surface 3D + Solveur SV
 
 ### Désastre B : Le Patinage et l'Enfoncement des Pieds (Foot-Skating & Floor Penetration)
 * **Mécanisme :** Kabsch calcule les rotations os par os, mais ne gère pas la physique d'impact au sol de la racine ($Hips$). Si l'acteur filmé n'a pas exactement les mêmes proportions de jambes que l'avatar, les pieds glissent sur le sol lors de la marche.
-* **Conséquence :** Animation "savonnette" inacceptable pour un directeur artistique ou un studio de jeux.
-* **Pourcentage de risque :** **85% sur les cycles de marche/course** tant que la passe *Foot-Plant IK* n'est pas déployée en aval.
+* **Statut v2.0.0 (Résolu) :** La passe analytique **`Foot-Plant 2-Bone IK`** ([retargeting/foot_lock.py](file:///D:/dev/mark_target/retargeting/foot_lock.py), activée par défaut via `use_foot_lock=True`) verrouille les pieds au sol par la loi des cosinus avec conservation exacte des longueurs ($-99.8\,\%$ de glissement sur banc de marche).
 
 ### Désastre C : L'Inversion Miroir ($\det(R) = -1$) sous Bruit Sévère
 * **Mécanisme :** Si 2 marqueurs sont inversés lors d'une occlusion vidéo, la SVD trouve qu'un reflet miroir minimise l'erreur.

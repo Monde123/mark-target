@@ -50,29 +50,21 @@ La classe `AutoBoneIdentifier` analyse n'importe quel ensemble de noms d'os :
 
 ---
 
-## 3. Alignement Vectoriel de Repos ($\Delta R_{\text{align}}$)
+## 3. Alignement de Base Globale & Trièdres Anatomiques 3D ($R_{\text{offset}}$)
 
-Pour convertir automatiquement une A-Pose en T-Pose, le `BufferRigMapper` calcule le quaternion de rotation minimale entre le vecteur directeur de l'os au repos dans le modèle et le vecteur directeur canonique de l'ossature tampon :
+Pour convertir automatiquement une pose quelconque (ex. `A-Pose` $\leftrightarrow$ `T-Pose`, `Y-up` $\leftrightarrow$ `Z-up` ou *bone rolls* locaux hétérogènes), `BufferRigMapper` construit les trièdres orthonormés complets $(e_{\text{bone}}, e_{\text{orth}}, e_{\text{flex}})$ au repos côté source ($F_{\text{src}}$) et côté cible ($F_{\text{tgt}}$), ainsi que le changement de base mondial $Q_w$ issu de `TopologicalGeometricIdentifier.detect_rig_axes()` :
 
-$$\vec{u}_{\text{source}} = \frac{\vec{p}_{\text{child}} - \vec{p}_{\text{bone}}}{\|\vec{p}_{\text{child}} - \vec{p}_{\text{bone}}\|}$$
-$$\vec{u}_{\text{canon}} = \text{CanonicalBufferArmature.get\_canonical\_direction}(\text{bone})$$
-$$\Delta Q_{\text{align}} = \operatorname{QuaternionFromTwoVectors}(\vec{u}_{\text{source}}, \vec{u}_{\text{canon}})$$
+$$R_{\text{offset}} = \left(R_w F_{\text{src}}\right) F_{\text{tgt}}^T, \qquad \Delta Q_{\text{tgt}}(t) = \left(Q_w \, \Delta Q_{\text{src}}(t) \, Q_w^{-1}\right) \otimes Q_{\text{offset}}$$
 
-Lors de l'application de la frame :
-$$Q_{\text{buffer}} = \Delta Q_{\text{align}} \otimes Q_{\text{source}}$$
+En l'absence de nommage lisible (ex. rig anonyme `Joint_00..Joint_21`), le repli Tier-2 (`TopologicalGeometricIdentifier`) identifie automatiquement les os par la topologie du graphe et la symétrie sagittale.
 
 ---
 
 ## 4. Mode d'Emploi en Ligne de Commande
 
-Grâce au drapeau `--auto-map`, **aucun fichier JSON de configuration n'est nécessaire** :
+En ligne de commande via l'API unifiée `target` (ou `run_marker_retarget.py`) :
 
 ```bash
-python run_marker_retarget.py \
-    --source animation.bvh --source-type bvh \
-    --target rig_personnage.glb --target-type mixamo \
-    --output resultat_retarget.glb \
-    --auto-map \
-    --use-temporal-prior
+target animation.bvh rig_personnage.glb -o resultat_retarget.glb
 ```
-Le système détecte les os, effectue l'alignement sur l'ossature tampon, stabilise les rotations par l'état temporel $t-1 \to t$, et produit le fichier final animé.
+Le système détecte les os (sémantique ou topologique), aligne les repères et trièdres 3D, stabilise les rotations par l'état temporel $t-1 \to t$, applique SQUAD $C^2$ + Foot-Lock 2-Bone IK et produit le fichier final animé.

@@ -86,11 +86,13 @@ Après analyse critique des compromis performance / robustesse, voici le panier 
 ## 4. Calendrier d'Exécution par Phases
 
 ```
-Phase 1 (Actuelle) : Spécification, documentation et stabilisation de la branche dev.
-Phase 2 : Implémentation du solveur Kabsch-Umeyama et du module de lissage Bézier/De Casteljau.
-Phase 3 : Intégration du module RANSAC/Huber et du tenseur de Green-Lagrange.
-Phase 4 : Développement du pipeline End-to-End Vidéo 2D -> SMPL-X/HybrIK -> mark-target -> GLB T-Pose.
-Phase 5 : Interface de prévisualisation 3D Web (Three.js) avec affichage temps réel des marqueurs.
+Phase 1 (Terminée) : Spécification, stabilisation et fondations SVD Kabsch.
+Phase 2 (Terminée) : Solveur Kabsch-Umeyama, lissage Bézier SQUAD C2 et De Casteljau.
+Phase 3 (Terminée) : Filtre RANSAC (avec fast-path consensus intégral) & tenseur de Green-Lagrange.
+Phase 4 (Terminée) : Mémoire récursive S3/so(3), Auto-Mapper sémantique + topologique 3D et Visualiseur WebGL --serve.
+Phase 5 (Terminée) : Moteur unifié v2.0.0 — Extraction surfacique GLB/VRM (FPS+LBS), cinématique bind-pose Armature,
+                     Verrouillage analytique 2-Bone Foot-Lock IK, limites Swing-Twist et tests 3D modèle-à-modèle.
+Phase 6 (À venir)  : Addon Blender natif, passerelles FBX/USD et SDK Cloud/SaaS B2B.
 ```
 
 ---
@@ -229,3 +231,14 @@ Conformément aux directives d'ingénierie :
      - Nouveaux arguments CLI : `--auto-map` et `--use-temporal-prior`.
   6. `tests/test_temporal_state.py` et `tests/test_auto_mapper.py` :
      - 11 nouveaux tests validant l'alignement d'hémisphère, l'extrapolation d'inertie, la reconnaissance automatique et l'alignement A-Pose $\to$ T-Pose.
+
+## 15. Étape 5 Réalisée (v2.0.0) : Moteur Unifié Surfacique, Indépendance de Rig, Foot-Lock IK & Tests Modèle-à-Modèle 3D
+
+* **Statut :** Livré, packagé (`v2.0.0`, `pyproject.toml`, `import mark_target`) et validé par la suite complète (`73 tests`).
+* **Avancées majeures livrées :**
+  1. **`adapters/gltf_utils.py` & adaptateurs GLB/VRM bidirectionnels :** Extraction directe de marqueurs de surface **FPS + poids LBS** depuis tout `.glb`/`.gltf`/`.vrm` animé (`STEP`, `LINEAR`, `CUBICSPLINE`) et prise en compte rigoureuse des rotations/échelles parentes `Armature`.
+  2. **`retargeting/pipeline.py` (`Retargeter`, `RetargetConfig`, `RetargetReport`) :** API de production unifiée et CLI `target batch`.
+  3. **`retargeting/kinematics.py` (`world_deltas_to_local_bind_pose`) :** Conversion globale-vers-locale exacte éliminant tout artefact d'enfant double-rotaté et respectant les hiérarchies `Armature` arbitrées.
+  4. **`mappings/topological_mapper.py` & `mappings/auto_mapper.py` :** Détection d'axes `Y-up`/`Z-up` invariante à l'échelle et aux T-Poses larges, alignement complet de trièdre 3D $R_{\text{offset}} = R_w F_{\text{src}} F_{\text{tgt}}^T$ (A-Pose $\leftrightarrow$ T-Pose + bone rolls) et correction exacte des phalanges.
+  5. **`retargeting/foot_lock.py` & `retargeting/constraints.py` :** Solveur analytique 2-Bone Foot-Plant IK par loi des cosinus (**-99.8 %** de glissement sur banc marche) et projection biomécanique Swing-Twist sur cône elliptique.
+  6. **`tests/test_3d_model_motion_retargeting.py` & `tests/test_foot_lock_and_constraints.py` :** Tests réels de transfert 3D modèle-à-modèle (`.glb` surfacique $\to$ `clara.glb`, et Y-up T-Pose $\to$ cible Z-up 100 % anonyme en A-Pose à échelle $\times 2.0$ et roulis locaux arbitraires).

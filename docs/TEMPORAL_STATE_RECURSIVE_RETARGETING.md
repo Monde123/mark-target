@@ -61,6 +61,8 @@ $$c_t^{\text{filtered}} = \alpha \cdot c_{t-1} + (1 - \alpha) \cdot c_t^{\text{r
 
 ### En ligne de commande :
 ```bash
+target animation.bvh personnage.glb -o resultat.glb
+# Ou avec configuration explicite :
 python run_marker_retarget.py \
     --source animation.bvh --source-type bvh \
     --target personnage.glb --target-type mixamo \

@@ -1,100 +1,55 @@
 # 📈 JOURNAL DE PROGRESSION & ÉTAT DU PROJET (`PROGRESS.md`)
 
-> **Dernière mise à jour :** 17 Novembre 2026  
-> **Branche active :** `dev` (Synchronisée sur `origin/dev`)  
-> **Santé globale du projet :** 🟢 **100% Validé (63/63 tests unitaires PASS)**  
-> **Score Qualité Retargeting :** 🏆 **80.4 / 100 — Mention A (Production-Grade)**  
+> **Dernière mise à jour :** Décembre 2026  
+> **Branche active :** `dev`  
+> **Version :** `2.0.0` (`pyproject.toml`, `setup.py`, `import mark_target`)  
+> **Suite de tests collectée :** `73 tests` (unitaires, mathématiques et transfert réel modèle-à-modèle 3D)  
+> **Score Qualité Retargeting (`target eval`) :** 🏆 **80.5 / 100 — Mention A (Excellente Qualité)**
 
 ---
 
-## 📌 1. Synthèse Exécutive de la Session
+## 📌 1. Synthèse Exécutive : Transformation v2.0.0
 
-Au cours de cette session intensive, le projet `mark_target` est passé d'un prototype expérimental encombré de promesses documentaires non vérifiées à un **moteur de retargeting cinématique 3D de niveau industriel**, testé, audité de manière forensic au niveau des lignes de code, et doté d'outils de mesure scientifique réels.
+Le projet **`mark-target`** a franchi le cap entre moteur prototype BVH/Kabsch et **solution commerciale 3D-vers-3D universelle**, dotée de preuves expérimentales sur modèles 3D réels et de garanties mathématiques rigoureuses sans aucun plafonnement artificiel des métriques.
 
-### Les 4 Piliers Fondateurs Consolidés :
-1. **Recadrage strict du périmètre :** Éradication des allégations de "vidéo 2D vers GLB" ; recentrage sur le cœur de métier : **moteur universel de retargeting géométrique 3D en forme fermée (100% CPU SVD)**.
-2. **Interface CLI unifiée & native (`target`) :** Remplacement des commandes à 10 drapeaux par une syntaxe en 1 ligne (`target a_out_precise.bvh clara.glb`, `target demo`, `target view`, `target bench`, `target eval`, `target test`).
-3. **Banc d'Évaluation Qualité Scientifique (`target eval`) :** Mesure objective de la fidélité cinématique (MPJPE, SO3), de l'intégrité physique (rigidité, foot-sliding), de la fluidité (jerk SQUAD) et de la résilience (bruit, RANSAC, occlusions).
-4. **Vérité Forensic du Code Source :** Formalisation dans [docs/ARCHITECTURE_AND_REST_POSE_ANALYSIS.md](file:///D:/dev/mark_target/docs/ARCHITECTURE_AND_REST_POSE_ANALYSIS.md) de l'extraction réelle de la pose de repos (`_zero_motion`) et de la distinction stricte entre les marqueurs SVD et le mapping textuel.
-
----
-
-## 🛠️ 2. Récapitulatif Exhaustif des Réalisations de la Session
-
-### A. Rénovation de la CLI & Packaging Système
-- **Moteur CLI moderne ([cli.py](file:///D:/dev/mark_target/cli.py)) :** Inférence automatique des formats (.bvh, .pk, .glb, .vrm), application automatique des filtres optimaux (`auto-map`, cages, RANSAC, temporal prior, lissage SQUAD 0.35), déduction automatique du chemin de sortie.
-- **Wrappers shell multi-plateformes ([target.bat](file:///D:/dev/mark_target/target.bat), [target.cmd](file:///D:/dev/mark_target/target.cmd), [target.ps1](file:///D:/dev/mark_target/target.ps1), [target.sh](file:///D:/dev/mark_target/target.sh)) :** Éradication des faux succès CI/CD ; propagation stricte des codes de retour d'erreur (`exit /b %ERRORLEVEL%`, `exit $LASTEXITCODE`).
-- **Enregistrement package ([setup.py](file:///D:/dev/mark_target/setup.py)) :** Console scripts `target` et `mark-target`, packaging des données de visualiseur (`package_data`) et module benchmark.
-
-### B. Algèbre Géométrique & Moteur Mathématique
-- **Correction critique de `rotate_vector` ([core/geometry.py](file:///D:/dev/mark_target/core/geometry.py)) :** Remplacement de la rotation par quaternion normalisé par la **formule vectorielle exacte de Rodrigues** ($v' = v + w t + u \times t$), préservant strictement la longueur réelle des os à l'échelle machine tout en étant 3x plus rapide.
-- **Alignement vectoriel A-Pose $\leftrightarrow$ T-Pose ([mappings/auto_mapper.py](file:///D:/dev/mark_target/mappings/auto_mapper.py) & [run_marker_retarget.py](file:///D:/dev/mark_target/run_marker_retarget.py)) :** Calcul du quaternion d'alignement de pose de repos $q_{\text{align}}$ et application par conjugaison $q_{\text{delta, aligned}} = q_{\text{align}} \cdot q_{\text{delta}} \cdot q_{\text{align}}^{-1}$.
-- **Lissage sphérique SQUAD $C^2$ ([retargeting/smoothing.py](file:///D:/dev/mark_target/retargeting/smoothing.py)) :** Implémentation complète de la spline sphérique Bézier avec points de contrôle tangents $s_i$ sur $\mathbb{S}^3$ pour éradiquer le jitter haute fréquence.
-- **Solveur & Cages tétraédriques unifiés ([markers/virtual_cage.py](file:///D:/dev/mark_target/markers/virtual_cage.py)) :** Garantie de rang 3 plein (covariance 3 DoF complète sans singularité de roulis) combinée avec RANSAC et mémoire temporelle.
-
-### C. Évaluation de la Qualité & Benchmarking
-- **Banc Qualité & Scorecard ([benchmark/quality_evaluator.py](file:///D:/dev/mark_target/benchmark/quality_evaluator.py)) :**
-  - **MPJPE (Mean Per-Joint Position Error) :** $22.00\text{ mm}$ (normalisé à l'échelle du torse).
-  - **Erreur géodésique intrinsèque $\text{SO}(3)$ :** $0.86^\circ$ (précision sub-angulaire).
-  - **Conservation de la longueur des os :** $0.0000\text{ mm}$ (rigidité squelettique absolue).
-  - **Glissement de pied résiduel :** $0.00\text{ mm/s}$ en phase d'appui.
-  - **Réduction du jerk angulaire :** $-19.1\%$ via SQUAD.
-  - **Résilience adversariale :** Tolérance à 15 mm de bruit gaussien, 25% d'outliers rejetés par RANSAC, zéro décrochage lors de 10 frames d'occlusion.
-  - **Score global :** **80.4 / 100 (Mention A - Production-Grade)**, documenté dans [RETARGET_QUALITY_REPORT.md](file:///D:/dev/mark_target/RETARGET_QUALITY_REPORT.md).
-- **Benchmark CPU mesuré ([BENCHMARK.md](file:///D:/dev/mark_target/BENCHMARK.md)) :** Latence SVD mesurée à ~313 µs/os (~235 FPS réels sur CPU).
-
-### D. Visualisation & Observabilité 3D
-- **Observateur WebGL Three.js ([visualizer/marker_viewer.html](file:///D:/dev/mark_target/visualizer/marker_viewer.html)) :** Intégration de `GLTFLoader`, slider de transparence radiographique (X-ray 0-100%), trièdres locaux RGB, et synchronisation temporelle de l'avatar texturé avec les marqueurs de cage.
-
-### E. Qualité Logicielle & Git
-- **Tests unitaires :** Suite portée de 40 à **55 tests automatisés** (100% de succès en ~24s).
-- **Historique Git assaini :** Suppression des commits monolithiques au profit de **commits atomiques, thématiques et conventionnels** sur la branche `dev`.
+### Ce qui a été architecturalement conçu, corrigé et validé :
+1. **Pipeline Unifié `Retargeter` ([retargeting/pipeline.py](file:///D:/dev/mark_target/retargeting/pipeline.py)) :** API Python de production (`from mark_target import Retargeter, RetargetConfig`) et refactorisation de [quickstart.py](file:///D:/dev/mark_target/quickstart.py), [run_marker_retarget.py](file:///D:/dev/mark_target/run_marker_retarget.py) et [cli.py](file:///D:/dev/mark_target/cli.py) autour d'un seul cœur cohérent (avec support `target batch`).
+2. **Support Natif Complet des Modèles 3D `.glb` / `.gltf` / `.vrm` comme Sources d'Animation ([adapters/gltf_utils.py](file:///D:/dev/mark_target/adapters/gltf_utils.py)) :**
+   - Extraction hybride de **marqueurs surfaciques réels (FPS + poids LBS)** depuis les maillages skinnés (plus repli automatique en cages tétraédriques 3-DoF + rotation **Wahba SVD** aux bifurcations).
+   - Prise en compte exacte des rotations **et échelles hiérarchiques** des nœuds parents non articulaires (ex. `Armature` à $+90^\circ X$ et échelle `0.01` dans `clara.glb`) ainsi que des courbes glTF `STEP`, `LINEAR` et `CUBICSPLINE`.
+3. **Correction Cinématique Critique (`world_deltas_to_local_bind_pose` dans [retargeting/kinematics.py](file:///D:/dev/mark_target/retargeting/kinematics.py)) :**
+   - Résolution rigoureuse $Q_{\text{world}}(b) = \Delta Q_W(b) \, Q_{\text{bind},W}(b)$, propagation des deltas aux enfants non mappés, élimination du bug historique de double-rotation des enfants et respect exact de la rotation parente `Armature`.
+4. **Indépendance Totale de Rig, d'Axes et de Pose de Repos ([mappings/topological_mapper.py](file:///D:/dev/mark_target/mappings/topological_mapper.py), [mappings/auto_mapper.py](file:///D:/dev/mark_target/mappings/auto_mapper.py)) :**
+   - Détection d'axes `detect_rig_axes()` invariante à l'échelle, à la verticale (`Y-up`/`Z-up`) et aux T-Poses dont l'envergure dépasse la hauteur.
+   - Correction du mapping des phalanges (`LEFT_HAND_THUMB_MCP` et `LEFT_HAND_MIDDLE_FINGER_DIP` ne collisionnent plus avec `Head` ou `PIP`), garde sur le repli topologique Tier-2.
+   - Transfert exact de repère global + pose 3D ($A\text{-Pose} \leftrightarrow T\text{-Pose}$ et *bone rolls* arbitraires) via $R_{\text{offset}} = (R_w F_{\text{src}}) F_{\text{tgt}}^T$.
+5. **Foot-Plant 2-Bone IK Analytique & Contraintes Swing-Twist :**
+   - Verrouillage des pieds au sol en forme fermée par la loi des cosinus ([retargeting/foot_lock.py](file:///D:/dev/mark_target/retargeting/foot_lock.py)) réduisant le glissement de **-99.8 %** (`108.14 -> 0.27 mm/s`) sur banc de marche.
+   - Limites biomécaniques optionnelles sur cône elliptique asymétrique Swing-Twist ([retargeting/constraints.py](file:///D:/dev/mark_target/retargeting/constraints.py)).
+6. **RANSAC Fast-Path Exact & Évaluation Scientifique sans Plafonds ([markers/ransac_filter.py](file:///D:/dev/mark_target/markers/ransac_filter.py), [benchmark/quality_evaluator.py](file:///D:/dev/mark_target/benchmark/quality_evaluator.py)) :**
+   - Contrôle rapide de consensus intégral Kabsch (évitant jusqu'à $40\times$ d'itérations inutiles sur frames propres tout en conservant `0.00°` d'erreur sous 25 % d'outliers).
+   - Suppression de tous les caps artificiels (`min(..., 22.0)`, `min(..., 150.0)`), stress-test de bruit gaussien effectif porté à **15 mm** (`0.015 m`) et ajout du banc **GLB surfacique $\to$ GLB** dans [benchmark/run_comparative_benchmark.py](file:///D:/dev/mark_target/benchmark/run_comparative_benchmark.py).
 
 ---
 
-## 📊 3. Matrice d'Intégrité des Composants
+## 📊 2. Matrice d'Intégrité des Composants (v2.0.0)
 
-| Composant | Fichiers Clés | État | Validité Mathématique / Fonctionnelle |
+| Composant | Fichiers Clés | État | Validation |
 |---|---|:---:|---|
-| **Algèbre Géométrique** | `core/geometry.py`, `core/kabsch.py` | 🟢 Validé | SVD Kabsch fermée, Rodrigues exact, distance géodésique SO(3). |
-| **Cages Virtuelles** | `markers/virtual_cage.py` | 🟢 Validé | Rang 3 plein garanti par tétraèdre 4 marqueurs. |
-| **Filtrage Robuste** | `markers/ransac_filter.py` | 🟢 Validé | Tenseur Green-Lagrange + consensus RANSAC (25% d'outliers). |
-| **Mémoire Temporelle** | `retargeting/temporal_state.py` | 🟢 Validé | Verrouillage antipodal $\mathbb{S}^3$ + extrapolation inertielle $\mathfrak{so}(3)$. |
-| **Lissage Sphérique** | `retargeting/smoothing.py` | 🟢 Validé | Splines SQUAD $C^2$ avec points tangents $s_i$. |
-| **Alignement Poses** | `mappings/auto_mapper.py` | 🟢 Validé | Conjugaison vectorielle A-Pose $\leftrightarrow$ T-Pose opérationnelle. |
-| **Mapping Rigs & Profils** | `mappings/auto_mapper.py`, `mappings/part_mapper.py` | 🟢 Validé | Format déclaratif par parties (8 groupes), 6 profils intégrés, template dump/inspect. |
-| **Adaptateur BVH** | `adapters/bvh_adapter.py`, `bvh_parse.py` | 🟢 Validé | Extraction de repos par `_zero_motion` + export sub-angulaire. |
-| **Adaptateur glTF** | `adapters/gltf_mixamo_adapter.py` | 🟢 Validé | Respect strict du Bind Pose + encodage binaire GLB complet. |
-| **Adaptateur Vision** | `adapters/hybrik_pk_adapter.py` | 🟢 Validé | Extraction de `pred_xyz_jts` ou repli canonique 55 os. |
-| **CLI & Wrappers** | `cli.py`, `target.*` | 🟢 Validé | Commandes en 1 ligne (`target retarget/demo/eval/bench/test/view/map`). |
-| **Banc Qualité** | `benchmark/quality_evaluator.py` | 🟢 Validé | Scorecard /100 normé (MPJPE, rigidité, jerk, stress tests). |
-| **Observateur 3D** | `visualizer/marker_viewer.html` | 🟢 Validé | Three.js WebGL interactif + serveur HTTP local `target view --serve` (anti-CORS). |
+| **Algèbre $\mathrm{SO}(3)$ / SVD** | `core/geometry.py`, `core/kabsch.py` | 🟢 | Rodrigues, Swing-Twist, trièdres orthonormés, Kabsch-Umeyama |
+| **Marqueurs & Cages** | `markers/surface_sampling.py`, `tracker.py`, `virtual_cage.py` | 🟢 | FPS + LBS sur `.glb`/`.vrm`, cages 4-pts + Wahba aux bifurcations |
+| **RANSAC & Green-Lagrange** | `markers/ransac_filter.py`, `observer.py` | 🟢 | Fast-path consensus, breakdown 25 %, déformation tangentielle |
+| **Mappings & Axes 3D** | `mappings/auto_mapper.py`, `topological_mapper.py`, `part_mapper.py` | 🟢 | `Y-up`/`Z-up`, rigs 100 % anonymes, `F_src -> F_tgt` exact |
+| **Moteur Unifié & IK** | `retargeting/pipeline.py`, `kinematics.py`, `foot_lock.py`, `constraints.py` | 🟢 | `Retargeter`, Bind-Pose parent `Armature`, 2-Bone IK, Swing-Twist |
+| **Adaptateurs glTF / BVH** | `adapters/gltf_utils.py`, `gltf_mixamo_adapter.py`, `vrm_adapter.py`, `bvh_adapter.py` | 🟢 | Sources & Cibles bidirectionnelles + scale hiérarchique + splines |
+| **Benchmarks & Éval** | `benchmark/quality_evaluator.py`, `run_comparative_benchmark.py` | 🟢 | Scorecard **80.5/100** sans caps + banc `.glb -> .glb` + SVD `94.5 FPS` |
+| **CLI, Package & Viewer** | `cli.py`, `setup.py`, `pyproject.toml`, `visualizer/marker_viewer.html` | 🟢 | `pip install -e .`, `target batch`, `target view --serve`, marqueurs $\ge 3$ |
 
 ---
 
-## 🗺️ 4. Feuille de Route pour Demain (Next Steps)
+## 🚀 3. Feuille de Route Commerciale (Horizons Suivants)
 
-Le moteur de retargeting par marqueurs est aujourd'hui **robuste, précis et performant**, mais il reste un défi majeur identifié lors de l'audit pour atteindre le "Graal" du retargeting universel :
-
-### 🎯 Objectif Prioritaire : Le Mapping Géométrique Pur ("Aveugle à la Nomenclature")
-Aujourd'hui, l'Auto-Mapper reconnaît Mixamo, Rigify, VRM, CMU et SMPL-X grâce à leurs noms d'os (`arm`, `leg`, `hips`). Si un modèle arrive avec des os nommés `Bone.001`, `Bone.002`, `J_A`, `J_B`, le mapping échoue.
-
-**Plan de développement pour demain :**
-1. **Analyseur Topologique de Graphe Squelettique (Théorie des Graphes pure) :**
-   - Identifier la racine (bassin / hips) par son degré dans l'arbre cinématique (sommet sans parent, degré sortant $\ge 3$).
-   - Identifier les 5 extrémités anatomiques (la tête, les 2 mains, les 2 pieds) comme les feuilles terminales des chaînes les plus longues.
-2. **Détection Géométrique du Plan Sagittal ($X \approx 0$) :**
-   - Calculer le plan médian de symétrie du squelette au repos.
-   - Classifier automatiquement les membres à gauche ($X > 0$) ou à droite ($X < 0$) sans jamais lire les chaînes `"left"` ou `"right"`.
-3. **Recalage Morphométrique (ICP / Procruste squelettique) :**
-   - Comparer les proportions de longueurs de segments osseux avec l'ossature canonique pour associer infailliblement chaque os anonyme à son homologue standard.
-
-### 🎯 Objectifs Secondaires :
-1. **Verrouillage de pied au sol (IK Ground Clamping) :**
-   - Ajouter une passe optionnelle d'IK deux segments sur les jambes lors des frames où le pied est détecté en contact au sol ($v < \epsilon$), éliminant les infimes micro-glissements restants sur des mouvements de marche rapide.
-2. **Serveur local autonome pour le visualiseur WebGL :**
-   - Intégrer un micro-serveur HTTP (`target view --serve`) pour contourner élégamment les restrictions CORS des navigateurs modernes lors de l'ouverture locale directe.
-
----
-
-*Fin de session — Dépôt git propre, synchronisé et prêt pour la reprise des travaux.*
+Les chantiers fondamentaux du noyau (topologie aveugle, extraction surfacique GLB/VRM, Foot-Lock 2-Bone IK, Swing-Twist, serveur local anti-CORS WebGL, packaging Python v2.0 et tests 3D modèle-à-modèle) étant livrés et vérifiés :
+1. **Extension Blender officielle (`mark-target-blender`) :** Panneau natif dans Blender exposant `Retargeter` sur armatures hétérogènes avec import/export keyframes 1-clic.
+2. **Ponts FBX / OpenUSD :** Export natif pour Unreal Engine 5, Unity HDRP et pipelines Maya/Houdini.
+3. **Accélération Optionnelle Rust / Cython sur E/S & LBS :** Option native pour monter l'E/S complète GLB+LBS multi-milliers de sommets au-delà de `100+ FPS` sur lots studio massifs.

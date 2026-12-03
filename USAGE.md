@@ -1,167 +1,132 @@
-# Guide d'utilisation du module `isolate`
+# Guide d'utilisation de `mark-target`
 
-Ce document explique comment intégrer, configurer et utiliser la méthode de retargeting par marqueurs 3D dans n'importe quel projet ou pipeline d'animation.
+Ce document explique comment installer, intégrer en Python et utiliser en ligne de commande le moteur de retargeting cinématique 3D par marqueurs `mark-target`.
 
 ---
 
 ## 1. Installation & Dépendances
 
-Le cœur algorithmique du module `isolate` est conçu pour être **ultra-léger** et indépendant de tout framework d'apprentissage profond (comme PyTorch) :
+Le cœur mathématique de `mark-target` repose sur du Python et NumPy purs (aucune dépendance GPU/PyTorch) :
 
 ```bash
-# Dépendance obligatoire pour le cœur (mathématiques, SVD Kabsch)
+# Dépendance obligatoire (algèbre SO(3), SVD Kabsch-Umeyama, SQUAD, Foot-Lock IK)
 pip install numpy
 
-# Dépendances optionnelles selon vos formats de fichiers cibles
-pip install pygltflib   # Requis pour importer / exporter des avatars Mixamo (.glb) ou VRM (.vrm)
+# Dépendance pour l'import/export glTF 2.0 (.glb / .gltf) et VRM (.vrm)
+pip install pygltflib
+
+# Installation en mode éditable (active la commande CLI `target` et `import mark_target`)
+pip install -e .
 ```
 
 ---
 
-## 2. Intégration en Python (API Programmatique)
+## 2. Intégration en Python (API Haut Niveau & Bas Niveau)
 
-Vous pouvez utiliser `MarkerRetargetSolver` directement dans votre propre code sans passer par la ligne de commande.
+### A. API Unifiée de Production (`Retargeter`)
 
-### Exemple minimal autonome
+Pour transférer une animation `.glb`, `.gltf`, `.vrm`, `.bvh` ou `.pk` vers n'importe quel avatar `.glb`, `.gltf`, `.vrm` ou `.bvh` :
+
+```python
+from mark_target import Retargeter, RetargetConfig
+
+config = RetargetConfig(
+    auto_map=True,              # Détection sémantique + topologique aveugle aux noms
+    use_surface_markers=True,   # Extraction FPS + poids LBS si la source est un .glb/.vrm skinné
+    use_virtual_cages=True,     # Complément automatique par cages tétraédriques rang 3
+    use_ransac=True,            # Rejet déterministe d'outliers
+    use_temporal_prior=True,    # Continuité hémisphère S3 + prédiction so(3)
+    smoothing_factor=0.35,      # Lissage spline sphérique SQUAD C2
+    use_foot_lock=True,         # Verrouillage analytique 2-os des pieds en phase d'appui
+    use_joint_limits=False,     # Limites biomécaniques Swing-Twist (optionnel)
+)
+
+engine = Retargeter(config=config)
+report = engine.retarget(
+    source_path="source_motion.glb",
+    target_path="target_avatar.glb",
+    output_path="target_animated.glb",
+)
+
+print(f"{report.matched_bones_count} os appariés | {report.n_frames} frames | {report.solve_fps:.1f} FPS")
+```
+
+### B. Solveur Bas Niveau (`MarkerRetargetSolver` & `world_deltas_to_local_bind_pose`)
 
 ```python
 import numpy as np
-from isolate.retargeting import MarkerRetargetSolver, global_to_local_hierarchy
-from isolate.core import quat_identity
+from retargeting import MarkerRetargetSolver, world_deltas_to_local_bind_pose
+from core import quat_identity
 
-# 1. Définition de la hiérarchie du squelette cible (ex: Épaule -> Bras -> Avant-bras)
-parents = {
-    "Hips": None,
-    "LeftArm": "Hips",
-    "LeftForeArm": "LeftArm",
-}
+parents = {"Hips": None, "LeftArm": "Hips", "LeftForeArm": "LeftArm"}
+rest_rotations = {b: quat_identity() for b in parents}
 
-# 2. Rotations de repos (T-pose ou bind pose) du squelette cible
-rest_rotations = {
-    "Hips": quat_identity(),        # [w, x, y, z] = [1.0, 0.0, 0.0, 0.0]
-    "LeftArm": quat_identity(),
-    "LeftForeArm": quat_identity(),
-}
-
-# 3. Instanciation du solveur
 solver = MarkerRetargetSolver(
     rest_rotations=rest_rotations,
     parents=parents,
-    min_points_kabsch=3,    # Au moins 3 points non-colinéaires par os
-    min_rank_ratio=1e-3,    # Détection de dégénérescence géométrique
-    max_rms_ratio=0.25,     # Tolérance maximale de déformation résiduelle
+    min_points_kabsch=3,
+    min_rank_ratio=1e-3,
+    max_rms_ratio=0.25,
 )
 
-# 4. Marqueurs 3D en pose de repos (P_rest) pour chaque os : tableau de forme (N, 3)
 positions_rest = {
-    "LeftArm": np.array([
-        [0.2, 1.4, 0.0],
-        [0.4, 1.4, 0.0],
-        [0.3, 1.5, 0.05],
-        [0.3, 1.3, -0.05],
-    ]),
-    "LeftForeArm": np.array([
-        [0.5, 1.4, 0.0],
-        [0.7, 1.4, 0.0],
-        [0.6, 1.45, 0.04],
-        [0.6, 1.35, -0.04],
-    ]),
+    "LeftArm": np.array([[0.2, 1.4, 0.0], [0.4, 1.4, 0.0], [0.3, 1.5, 0.05], [0.3, 1.3, -0.05]]),
+    "LeftForeArm": np.array([[0.5, 1.4, 0.0], [0.7, 1.4, 0.0], [0.6, 1.45, 0.04], [0.6, 1.35, -0.04]]),
 }
-
-# 5. Marqueurs 3D observés à la frame t (P_t) : tableau de forme (N, 3)
 positions_t = {
-    "LeftArm": positions_rest["LeftArm"] + np.array([0.0, 0.1, -0.05]),
-    "LeftForeArm": positions_rest["LeftForeArm"] + np.array([0.0, 0.2, -0.1]),
+    k: v + np.array([0.0, 0.1, -0.05]) for k, v in positions_rest.items()
 }
 
-# 6. Résolution de l'orientation globale de chaque os par Kabsch
-Q_global_t, diagnostics = solver.solve_frame_multi_kabsch(
+delta_world_t, diagnostics = solver.solve_frame_multi_kabsch(
     positions_t=positions_t,
     positions_rest=positions_rest,
 )
-
-# 7. Conversion des rotations globales vers les rotations locales requises par le rig 3D
-Q_local_t = global_to_local_hierarchy(Q_global_t, parents)
-
-print("Rotation locale calculée pour LeftArm :", Q_local_t["LeftArm"])
+Q_local_t, Q_world_t = world_deltas_to_local_bind_pose(delta_world_t, parents, bind_world_rotations=rest_rotations)
 ```
 
 ---
 
-## 3. Utilisation en Ligne de Commande (CLI)
+## 3. Utilisation en Ligne de Commande (CLI `target`)
 
-Le script `isolate.run_marker_retarget` permet de traiter des animations complètes directement entre différents formats.
-
-### Syntaxe générale
-
+### Retargeting direct (1 seule ligne, détection automatique des formats)
 ```bash
-python -m isolate.run_marker_retarget \
-    --source <FICHIER_SOURCE> \
-    --source-type <pk|bvh|mixamo|vrm> \
-    --target <MODELE_CIBLE> \
-    --target-type <mixamo|vrm|bvh> \
-    --output <FICHIER_SORTIE> \
-    [--root-x-degrees <ANGLE>]
+target a_out_precise.bvh clara.glb
+target motion.glb another_rig.glb -o result.glb --joint-limits
 ```
 
-### Exemples d'application
+### Traitement par lot d'un dossier d'animations
+```bash
+target batch animations_dir/ clara.glb -o exported_batch/ --summary-json summary.json
+```
 
-1. **Retargeting d'une sortie HybrIK/SMPL-X (`.pk`) vers un avatar Mixamo (`.glb`)** :
-   ```bash
-   python -m isolate.run_marker_retarget \
-       --source output/hybrik_a/res.pk \
-       --source-type pk \
-       --target clara.glb \
-       --target-type mixamo \
-       --output animation_mixamo.glb \
-       --root-x-degrees -90.0
-   ```
+### Évaluation qualité, benchmarks CPU, visualiseur WebGL et tests
+```bash
+target eval                     # Génère RETARGET_QUALITY_REPORT.md (/100 pts)
+target bench                    # Mesure débit CPU SVD, SO(3), RANSAC, SQUAD, Foot-Lock et E2E
+target view --serve             # Visualiseur WebGL 3D avec serveur local anti-CORS
+target test                     # Exécute pytest tests/ -v
+```
 
-2. **Retargeting d'une capture BVH vers un avatar VRM (VRoid)** :
-   ```bash
-   python -m isolate.run_marker_retarget \
-       --source mocap_data.bvh \
-       --source-type bvh \
-       --target avatar.vrm \
-       --target-type vrm \
-       --output animation_vrm.vrm
-   ```
+*(Note : `python -m mark_target ...` et `python cli.py ...` acceptent exactement les mêmes sous-commandes.)*
 
 ---
 
-## 4. Guide des Configurations et Hyperparamètres
+## 4. Paramètres & Architecture de Découplage
 
-| Hyperparamètre | Type / Valeur recommandée | Rôle et impact |
+| Paramètre (`RetargetConfig`) | Valeur par défaut | Rôle et impact mathématique |
 |---|---|---|
-| `min_points_kabsch` | `int` (défaut : `3`) | Nombre minimal de marqueurs par os pour calculer Kabsch. Avec $\ge 3$ points non colinéaires, les 3 degrés de liberté (roll inclus) sont résolus de façon unique. |
-| `min_rank_ratio` | `float` (défaut : `1e-3`) | Rapport entre la plus petite et la plus grande valeur singulière ($S_2 / S_0$). Si ce ratio est trop faible, les points sont quasi colinéaires (ex: os très fins mal échantillonnés), et le solveur applique un repli sécurisé (*fallback*) pour éviter les sauts numériques. |
-| `max_rms_ratio` | `float` (défaut : `0.25` ou `None`) | Seuil relatif d'erreur RMS résiduelle après alignement rigide. Si le tissu musculaire ou le maillage subit une déformation plastique excessive, permet de filtrer l'aberration. |
-| `weights` | `ndarray (N,)` (optionnel) | Poids attribués à chaque marqueur lors de la résolution SVD. Dans le cas d'un maillage avec skinning, utiliser les poids calculés par `compute_marker_stability_weights` qui favorisent les sommets purs et pénalisent les frontières d'articulation. |
-| `root_x_degrees` | `float` (défaut : `0.0`) | Angle de rotation corrective (en degrés) à appliquer autour de l'axe X pour le joint racine. Permet de corriger les décalages de repère caméra (ex: passage repère caméra Y-down vers Y-up). |
+| `use_surface_markers` | `True` | Échantillonne automatiquement par **Farthest Point Sampling (FPS)** des nuages multi-points pondérés **LBS** sur les sous-maillages `.glb`/`.vrm`. |
+| `use_virtual_cages` | `True` | Complète tout os dépourvu de peau rigide suffisante par un tétraèdre direct de rang 3 plein (inclut Wahba multi-enfants aux bifurcations). |
+| `use_ransac` | `True` | Consensus RANSAC avec contrôle rapide Kabsch intégral : rejette les marqueurs corrompus sans perte de vitesse sur frames propres. |
+| `use_temporal_prior` | `True` | Alignement antipodal sur $\mathbb{S}^3$ et prédiction inertielle sur $\mathfrak{so}(3)$ en cas d'occlusion totale d'un os. |
+| `smoothing_factor` | `0.35` | Intensité du lissage spline sphérique **SQUAD $C^2$** (+ Savitzky-Golay adaptatif sur la translation racine). |
+| `use_foot_lock` | `True` | Solveur analytique **2-os loi des cosinus** verrouillant les appuis plantaires au sol selon l'axe vertical `u_up`. |
+| `use_joint_limits` | `False` | Clamp biomécanique **Swing-Twist** sur cône elliptique asymétrique dans le repère anatomique local. |
 
----
+### Architecture des sous-packages
 
-## 5. Comment nous avons procédé pour les fonctions de `smplx_to_mixamo.py`
-
-Historiquement, le projet utilisait `smplx_to_mixamo.py`, qui concentrait plusieurs responsabilités fortement intriquées :
-- Définition en dur des index de joints SMPL-X (`0..54`) et des noms d'os Mixamo (`mixamorig:LeftArm`, etc.).
-- Fonctions mathématiques de quaternions mélangées avec des opérations spécifiques glTF.
-- Dépendance directe aux fichiers `.glb` de Mixamo.
-
-### Stratégie de découplage adoptée dans `isolate/` :
-
-1. **Extraction de l'algèbre pure dans `isolate/core/geometry.py`** :
-   - Les fonctions de quaternions (`quat_mul`, `quat_inv`, `quat_normalize`, `rotate_vector`, `matrix_to_quaternion`) ont été réécrites de façon autonome en pur NumPy.
-   - La convention standard retenue est explicitement $[w, x, y, z]$.
-   - Aucune dépendance vers `smplx`, `torch` ou `scipy` n'a été conservée dans le cœur.
-
-2. **Découplage de la cinématique dans `isolate/retargeting/kinematics.py`** :
-   - La fonction `global_to_local_hierarchy` a été rendue universelle : elle ne dépend plus d'une liste prédéfinie de bones Mixamo, mais d'un dictionnaire abstrait `parents: Dict[str, Optional[str]]`. Elle fonctionne donc aussi bien avec un rig Mixamo, un rig VRM, un squelette BVH ou un squelette personnalisé.
-
-3. **Généralisation de la lecture de rigs dans les Adaptateurs (`isolate/adapters/`)** :
-   - La logique d'extraction de bind pose glTF a été déplacée dans `GLTFMixamoAdapter` et `VRMAdapter`.
-   - Au lieu d'imposer un avatar spécifique, l'adaptateur lit dynamiquement la structure du fichier `.glb` ou `.vrm` fourni et construit la structure générique `TargetSkeleton`.
-
-4. **Introduction du Registre de Mapping Pivot (`isolate/mappings/`)** :
-   - Remplacement des tables codées en dur par `standard_humanoid.py` et `MappingRegistry`.
-   - Cela permet d'ajouter de nouvelles correspondances (ex: `BVH -> VRM` ou `Mixamo -> VRM`) sans toucher à une seule ligne du code de calcul géométrique.
+1. [core/](file:///D:/dev/mark_target/core/) : Algèbre quaternionique $[w, x, y, z]$ (Rodrigues, Swing-Twist, exponentielle/logarithme $\mathfrak{so}(3)$) et SVD Kabsch / Kabsch-Umeyama.
+2. [markers/](file:///D:/dev/mark_target/markers/) : FPS surfacique, stabilité LBS, cages virtuelles tétraédriques, filtre RANSAC / Green-Lagrange et `MarkerObserver`.
+3. [mappings/](file:///D:/dev/mark_target/mappings/) : Identificateur sémantique + topologique 3D aveugle à la nomenclature (`Y-up`/`Z-up`, `A-Pose`/`T-Pose`, `scale`), profils JSON et `BufferRigMapper`.
+4. [retargeting/](file:///D:/dev/mark_target/retargeting/) : Pipeline unifié `Retargeter`, cinématique `world_deltas_to_local_bind_pose`, SQUAD $C^2$, mémoire temporelle, contraintes Swing-Twist et Foot-Lock 2-os.
+5. [adapters/](file:///D:/dev/mark_target/adapters/) : Chargeurs/exportateurs unifiés `.bvh`, `.glb`/`.gltf` 2.0 (échelles/rotations `Armature`, `LINEAR`/`STEP`/`CUBICSPLINE`), `.vrm` et `.pk`.

@@ -46,13 +46,10 @@ Créez un simple fichier JSON `mon_rig_mapping.json` associant chaque nom d'os s
 
 ### Exécution directe en ligne de commande (CLI) :
 ```bash
-python run_marker_retarget.py \
-  --source animation_source.bvh \
-  --source-type bvh \
-  --target mon_personnage.glb \
-  --target-type mixamo \
-  --custom-mapping mon_rig_mapping.json \
-  --output out_anime.glb
+target animation_source.bvh mon_personnage.glb -m mon_rig_mapping.json -o out_anime.glb
+# Ou directement par profil anatomique JSON modulaire (voir mappings/part_mapper.py) :
+target map dump mon_personnage.glb -o template_parties.json
+target map inspect mon_personnage.glb -m template_parties.json
 ```
 
 ---

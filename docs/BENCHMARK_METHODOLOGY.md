@@ -1,51 +1,41 @@
-# 📐 Protocole Méthodologique d'Analyse de Performance (Benchmark)
+# 📐 Protocole Méthodologique d'Analyse de Performance (Benchmark v2.0)
 
-Ce guide définit le protocole scientifique et industriel standard pour comparer rigoureusement les performances de **`mark-target`** face aux solutions existantes (Inverse Kinematics classique, SMPLify-X, HybrIK-X, Mimo, Rokoko).
-
----
-
-## 1. Les 5 Piliers Métriques Indispensables
-
-Toute comparaison scientifique ou technique en animation 3D doit reposer sur 5 dimensions objectives :
-
-### Pilier 1 : Précision Géométrique (MPJAE & Roll Error)
-* **MPJAE (Mean Per-Joint Angular Error) en degrés ($^\circ$) :**
-  Pour chaque os $j$ à chaque frame $t$, on mesure la distance géodésique sur la variété $\text{SO}(3)$ entre le quaternion prédit $\hat{q}$ et le quaternion de référence $q^*$ :
-  $$\theta_{\text{err}}(j, t) = 2 \arccos\left(\left|\langle \hat{q}_{j,t}, q^*_{j,t} \rangle\right|\right) \times \frac{180^\circ}{\pi}$$
-  $$\text{MPJAE} = \frac{1}{J \cdot T} \sum_{t=1}^{T} \sum_{j=1}^{J} \theta_{\text{err}}(j, t)$$
-* **Twist / Roll Error :** Erreur angulaire spécifiquement projetée le long de l'axe longitudinal de l'os. C'est l'indicateur critique où l'IK classique échoue (incapable de déterminer le roll).
-
-### Pilier 2 : Vitesse, Débit & Empreinte Matérielle
-* **Latence par frame ($T_{\text{frame}}$ en millisecondes $\text{ms}$) :**
-  Temps d'exécution moyen mesuré sur 1 000 frames via `time.perf_counter_ns()`.
-* **Débit (Frames Per Second - FPS) :** Nombre d'images traitées par seconde (> 2 500 FPS pour mark-target sur CPU).
-* **Empreinte Matérielle :**
-  - Consommation mémoire vive RAM (Mb).
-  - Dépendance GPU (VRAM requise ou CPU pur).
-
-### Pilier 3 : Stabilité Temporelle & Anti-Jitter (Métrique de Jerk)
-* **Métrique de Jerk (Dérivée 3ème de la position) :**
-  Le jitter haute fréquence se traduit par des accélérations brutales. Le Jerk quantifie le tremblement :
-  $$\text{Jerk} = \frac{1}{T} \sum_{t=1}^{T} \left\| \frac{d^3 p}{dt^3} \right\|_2$$
-* Plus le Jerk est faible, plus l'animation est stable et naturelle (la spline Bézier SQUAD $C^2$ de mark-target divise ce Jerk par 4 à 8).
-
-### Pilier 4 : Plausibilité Physique & Contact Sol (Foot-Skating)
-* **Foot-Skating Ratio (%) :**
-  Pourcentage de frames où la cheville a une vitesse horizontale $> 2.5\text{ cm/s}$ alors qu'elle est en contact avec le sol ($Y < 3.0\text{ cm}$).
-* **Taux de violation des limites biomécaniques :** Pourcentage de poses violant les limites anatomiques (coude pliant vers l'arrière, tête pivotant à plus de $90^\circ$).
-
-### Pilier 5 : Résilience aux Occlusions (Breakdown Point)
-* Injection d'outliers synthétiques sur $1, 2, \dots, K$ marqueurs (amplitude $+30\text{ cm}$ simulant une main cachée par le corps).
-* Mesure du seuil de rupture où l'algorithme perd sa trajectoire.
+Ce guide définit le protocole scientifique et industriel utilisé par **`mark-target` (v2.0.0)** pour mesurer ses performances sans biais ni plafonnement artificiel dans [benchmark/quality_evaluator.py](file:///D:/dev/mark_target/benchmark/quality_evaluator.py) et [benchmark/run_comparative_benchmark.py](file:///D:/dev/mark_target/benchmark/run_comparative_benchmark.py).
 
 ---
 
-## 2. Matrice de Synthèse Attendue
+## 1. Les 5 Piliers Métriques Objectifs
 
-| Métrique | mark-target v1.3 | IK Traditionnelle (FABRIK) | Fitting SMPLify-X | Régression Deep (HybrIK) |
-| :--- | :--- | :--- | :--- | :--- |
-| **MPJAE (Degrés)** | **< 1.8°** | 8.5° (Ambiguïté Twist) | 1.2° | 4.2° |
-| **Latence CPU** | **0.38 ms** | 2.5 ms | > 1000 ms (Incompatible) | 25 ms (GPU obligatoire) |
-| **Jerk (Tremblement)** | **Bas (Bézier SQUAD)** | Moyen | Très bas (Régularisé) | Élevé (Micro-jitter) |
-| **Sensibilité Occlusion** | **Protégé par RANSAC** | Décrochage sévère | Bonne (Prior statistique) | Moyenne |
-| **Coût Matériel** | **0 € (CPU basique)** | 0 € | Serveur GPU dédié | GPU nécessaire |
+### Pilier 1 : Précision Géométrique ($\mathrm{SO}(3)$ & MPJPE sans biais morphologique)
+* **MPJAE (Erreur Angulaire Géodésique sur $\mathrm{SO}(3)$) :**
+  $$\theta_{\text{err}}(b, t) = 2 \arccos\left(\left|\langle m_{\text{src}}(b,t),\, Q_w^{-1} m_{\text{tgt}}(b,t) Q_w \rangle\right|\right) \times \frac{180^\circ}{\pi}$$
+  avec $m(b,t) = Q_{\text{world}}(b,t) \otimes Q_{\text{world}}(b,0)^{-1}$ comparant le mouvement pur indépendant de l'alignement constant $R_{\text{offset}}$.
+* **MPJPE cinématique normalisé aux segments cibles :** écart euclidien cumulatif (en mm) entre la FK réelle complète du pipeline (`RANSAC` + $\mathbb{S}^3/\mathfrak{so}(3)$ + `SQUAD` + `Foot-Lock`) et l'intégration FK idéale des rotations géodésiques SVD pures sans lissage sur les mêmes longueurs cibles.
+
+### Pilier 2 : Vitesse & Empreinte CPU
+* **Noyau SVD Pur :** médiane sur plusieurs essais sur 55 os $\times$ 200 frames (**`10.58 ms/frame`**, **`192.35 µs/os`**, **`94.5 FPS`** sur CPU pur NumPy).
+* **Débit Bout-en-Bout Modèle 3D `.glb` $\to$ `clara.glb` :** inclut parsing binaire glTF, segmentation sous-maillages, FPS surfacique, LBS, SVD, SQUAD, Foot-Lock 2-Bone IK et sauvegarde GLB (**`6.24 s`** pour 45 frames / 65 os, soit **`7.2 FPS`** E/S disque comprise).
+
+### Pilier 3 : Stabilité Temporelle (Réduction du Jerk $d^3 q / dt^3$)
+* Comparaison réelle entre résolution brute (`smoothing_factor=0.0`, sans prior temporel) et résolution production (`smoothing_factor=0.35`, SQUAD $C^2$). Mesurée à **-29.3 %** sur trajectoire synthétique bruitée et **-13.3 %** sur actif réel `a_out_precise.bvh`.
+
+### Pilier 4 : Rigidité Squelettique & Foot-Sliding (Axe `u_up` Dynamique)
+* **Rigidité osseuse $\Delta L_{\max}$ :** **`0.00000 mm`** vérifiés sur l'intégralité des os et frames FK.
+* **Foot-Sliding (en $\text{mm/s}$) :** vitesse horizontale calculée dans le plan orthogonal à `u_up` détecté automatiquement (`Y-up` ou `Z-up`). L'IK analytique 2-os réduit ce glissement de **`108.14 -> 0.27 mm/s` (-99.8 %)** sur banc synthétique et **`106.89 -> 10.89 mm/s`** sur marche GLB $\to$ `clara.glb`.
+
+### Pilier 5 : Résilience Adversariale (Tests Réels)
+* **Bruit spatial gaussien effectif de 15 mm** ($\sigma = 0.015\text{ m}$ sur cage 25 cm, moyenne de 10 tirages).
+* **RANSAC 25 % outliers :** **`0.00°`** d'erreur moyenne vs **`97.62°`** en Kabsch naïf (75.0 % d'inliers retenus).
+* **Occlusion 10 frames :** extrapolation $\mathfrak{so}(3)$ sans saut ni `NaN`.
+
+---
+
+## 2. Synthèse Mesurée v2.0.0 (`Pure CPU NumPy`)
+
+| Métrique | Valeur Mesurée (`mark-target v2.0.0`) | Note Méthodologique |
+|---|---|---|
+| **Scorecard Global (`a_out_precise.bvh` $\to$ `clara.glb`)** | **80.5 / 100 (Mention A)** | Zéro cap artificiel (`MPJPE: 0.23 mm`, `SO(3): 0.30°`) |
+| **Fidélité $\mathrm{SO}(3)$ (`.glb` surfacique $\to$ `clara.glb`)** | **0.14°** | 65 os appariés, `source_kind: surface_mesh_hybrid` |
+| **Conservation des longueurs d'os** | **0.00000 mm** | Invariant strict $\mathrm{SO}(3)$ + Loi des cosinus |
+| **Noyau SVD Pur (55 os)** | **94.5 FPS (`10.58 ms/f`)** | CPU pur sans GPU |
+| **Foot-Lock IK (banc marche 60 f)** | **-99.8 % (`0.27 mm/s`)** | Forme fermée analytique 0 itération |

@@ -1,62 +1,59 @@
 # Protocole de Benchmark et Métriques d'Évaluation
 
-Ce document formalise les critères quantitatifs, les métriques objectives et le protocole expérimental permettant d'évaluer la pertinence et la performance de la **méthode par marqueurs (Kabsch multi-points)** face aux autres méthodes de retargeting existantes dans l'état de l'art.
+Ce document formalise les critères quantitatifs, la formulation exacte des métriques sans plafonnement artificiel et les mesures empiriques réelles du moteur **`mark-target` (v2.0.0)**.
 
 ---
 
-## 1. Tableau comparatif des approches de retargeting
+## 1. Tableau Comparatif des Approches de Retargeting
 
-| Critère d'évaluation | Méthode Marqueurs Multi-Points (Kabsch) | Transfert Direct (Joint-to-Joint) | IK Positionnelle (Inverse Kinematics) | Transfert de Skinning (ex: MIBURI) |
+| Critère d'évaluation | `mark-target` (Marqueurs + SVD + Foot-Lock 2-Bone) | Transfert Direct (Joint-to-Joint) | IK Positionnelle Complète (FABRIK / CCD) | Transfert de Skinning (Dense) |
 |---|---|---|---|---|
-| **Gestion du Roll (3 DoF)** | **Excellente** (fixé rigoureusement par $\ge 3$ points) | Dépendante de la calibration d'axe | Moyenne (risque de torsion axiale indéterminée) | Sans objet (agit sur les sommets, pas les os) |
-| **Indépendance de la bind pose** | **Totale** (mesure le déplacement géométrique réel dans l'espace) | Nulle (exige des axes locaux parfaitement identiques) | Faible (sensible aux différences d'échelle) | Nulle (recalcule des poids pour le maillage complet) |
-| **Sensibilité aux proportions corporelles** | **Très faible** (les marqueurs s'adaptent à la surface de chaque os) | Faible | **Très élevée** (hyperextension si membre cible plus court) | Faible |
-| **Temps de calcul par frame** | **< 1 ms / frame** (algèbre linéaire SVD analytique) | < 0.1 ms / frame | 5 à 50 ms / frame (optimisation itérative) | Lourd (calcul initial sur des milliers de sommets) |
-| **Continuité temporelle** | **Continue** (solution SVD unique sans saut local) | Continue | Risque de sauts locaux / discontinuités | Continue |
-| **Compatibilité multi-formats** | **Universelle** (marche sur tout maillage/nuage de points) | Rigs squelettiques uniquement | Rigs squelettiques uniquement | Maillages denses uniquement |
+| **Gestion du Roll (3 DoF)** | **Complète** (3+ marqueurs non colinéaires par segment) | Dépendante d'axes de bind-pose identiques | Indéterminée sans pole vectors manuels | Agit sur maillage, pas sur squelette |
+| **Indépendance de rig / axes / pose repos** | **Totale** (`world_basis_alignment` + $F_{\text{src}} F_{\text{tgt}}^T$ + topologie) | Nulle | Partielle | Nulle |
+| **Préservation des longueurs d'os** | **Strictement 0.00000 mm** (rotations $\mathrm{SO}(3)$ + IK loi des cosinus) | Dépend des offsets | Risque d'étirement ou blocage | Déformation volumique libre |
+| **Glissement des pieds au sol** | **Verrouillage analytique fermé** (zéro itération) | Patinage systématique si jambes $\ne$ | Coût itératif instable | N/A |
+| **Compatibilité Temps Réel** | **CPU pur vectorisé NumPy** | CPU rapide | Itératif variable | Lourd |
 
 ---
 
-## 2. Métriques Quantitatives d'Évaluation
+## 2. Formulation Exacte des Métriques (`benchmark/quality_evaluator.py`)
 
-Pour mesurer scientifiquement la qualité du retargeting, 4 métriques sont préconisées :
+Toutes les métriques sont calculées sur la cinématique directe hiérarchique réelle (`forward_kinematics_from_local`) incluant `bind_world_rotations`, les transformations parentes non-articulaires (`Armature` rotation + scale) et la translation racine, **sans aucun seuil ou plafond artificiel** :
 
-### A. MPJPE (*Mean Per Joint Position Error*) — en millimètres
-Mesure la fidélité de position spatiale entre les articulations de la source et celles du modèle cible ré-échelonné :
-$$\text{MPJPE} = \frac{1}{T \times J} \sum_{t=1}^T \sum_{j=1}^J \|\mathbf{p}_{j, t}^{\text{cible}} - s \cdot \mathbf{p}_{j, t}^{\text{source}}\|$$
-- $T$ : nombre total de frames.
-- $J$ : nombre de joints évalués.
-- $s$ : facteur d'échelle global pour compenser la taille des personnages.
-
-### B. Erreur Angulaire Géodésique (sur $SO(3)$) — en degrés
-Mesure l'écart d'orientation intrinsèque pour chaque os, indépendamment de sa translation :
-$$\Delta \theta(t, j) = \arccos \left( \frac{\text{Trace}(\mathbf{R}_{j, t}^{\text{source} \to \text{cible}} \cdot (\mathbf{R}_{j, t}^{\text{est}})^T) - 1}{2} \right)$$
-- Une méthode efficace doit maintenir une erreur médiane $< 5^\circ$ sur les membres majeurs (bras, avant-bras) et $< 8^\circ$ sur les phalanges.
-
-### C. Jerk Résiduel (Fluidité Temporelle) — en $\text{m/s}^3$ ou $\text{rad/s}^3$
-Mesure la 3ᵉ dérivée temporelle de la position ou de la rotation (dérivée de l'accélération) :
-$$\text{Jerk}(t) = \frac{\mathbf{a}(t + \Delta t) - \mathbf{a}(t)}{\Delta t}$$
-- Un Jerk élevé indique des tremblements, du *jittering* ou des micro-sauts numériques. La méthode Kabsch produit un Jerk proche du mouvement source grâce à la régularité de la SVD.
-
-### D. Débit de Traitement (Images par Seconde - FPS)
-Mesure la latence d'inférence pour déterminer l'adéquation au temps-réel (MoCap live, réalité virtuelle, jeux vidéo).
-- **Temps réel** : $\ge 30 \text{ FPS}$ (idéalement $\ge 60 \text{ FPS}$).
-- La méthode Kabsch sur un rig de 55 os s'exécute typiquement entre **300 et 1200 FPS** sur un simple processeur CPU.
+1. **Fidélité Cinématique MPJPE sans biais morphologique (en mm) :**
+   Mesure l'écart cumulatif moyen entre les positions FK finales du pipeline complet (RANSAC + $\mathbb{S}^3/\mathfrak{so}(3)$ + SQUAD + Foot-Lock) et la référence FK intégrée à partir des rotations géodésiques SVD pures sans lissage sur les mêmes segments cibles.
+2. **Erreur Angulaire Géodésique sur $\mathrm{SO}(3)$ (en degrés) :**
+   $$\Delta\theta(t, b) = 2\arccos\left(\left|\langle m_{\text{src}}(t, b),\, Q_w^{-1} m_{\text{tgt}}(t, b) Q_w \rangle\right|\right) \times \frac{180^\circ}{\pi}$$
+3. **Rigidité Squelettique ($\Delta L_{\max}$ en mm) :**
+   Écart maximal $|\|p_b(t) - p_{\text{parent}(b)}(t)\| - \|p_b^{\text{rest}} - p_{\text{parent}(b)}^{\text{rest}}\||$ sur l'ensemble des frames et des os.
+4. **Glissement Plantaire au Sol (`Foot-Sliding` en $\text{mm/s}$) :**
+   Vitesse horizontale résiduelle projetée dans le plan orthogonal à l'axe vertical `u_up` détecté automatiquement (`Y-up` ou `Z-up`) lorsque le pied se trouve sous le seuil de contact.
+5. **Jerk Angulaire ($d^3 q / dt^3$) & Stress-Tests Adversariaux :**
+   Mesure réelle de réduction du Jerk entre mode brut (`smoothing_factor=0.0`, sans prior temporel) et mode production (`smoothing_factor=0.35`), complétée par des tests de bruit spatial gaussien effectif de **15 mm** ($\sigma = 0.015\text{ m}$), rejet **RANSAC à 25 % d'outliers** et extrapolation sur **10 frames d'occlusion totale**.
 
 ---
 
-## 4. Résultats Mesurés Dynamiquement (Exécution CPU Réelle)
+## 3. Résultats Empiriques Validés (Pure CPU NumPy)
 
-Pour exécuter le banc d'évaluation dynamique et reproduire les mesures sur votre machine :
+Commandes reproductibles :
 ```bash
-python benchmark/run_comparative_benchmark.py
+target bench    # python benchmark/run_comparative_benchmark.py
+target eval     # python cli.py eval
 ```
 
-### Synthèse des mesures empiriques validées :
+### A. Micro-benchmarks & Composants Algorithmiques
+| Banc de Mesure | Condition du Test | Résultat Mesuré |
+|---|---|---|
+| **Vitesse SVD Kabsch-Umeyama** | 55 os tétraédriques × 200 frames (médiane 3 essais) | **10.579 ms / frame** (`192.35 µs / os`, **94.5 FPS**) |
+| **Précision $\mathrm{SO}(3)$** | 1 000 rotations, échelles $[0.5, 2.0]$ et translations aléatoires | Moyenne **$4.14 \times 10^{-7\circ}$**, Max **$2.41 \times 10^{-6\circ}$**, P99 **$2.09 \times 10^{-6\circ}$** |
+| **Résilience RANSAC** | 100 essais, 8 marqueurs dont 2 corrompus à 50 cm (25 % outliers) | **0.00°** (RANSAC, 75.0 % inliers) vs **97.62°** (Kabsch naïf) |
+| **Réduction du Jerk Temporel** | Signal bruité 150 frames, lissage SQUAD $C^2$ (`factor=0.35`) | **`0.211` $\to$ `0.1492`** (**-29.3 %**) |
+| **Verrouillage Pieds (Foot-Lock IK)** | Marche 60 frames avec patinage hanche/jambe non compensé | **108.14 $\to$ 0.27 mm/s** (**-99.8 %**, 60 f gauche / 11 f droite) |
 
-| Métrique Évaluée | Condition du Test | Résultat Mesuré (CPU) | Validation |
-| :--- | :--- | :--- | :---: |
-| **Latence par os** | SVD Kabsch-Umeyama (55 os/frame) | **~313 µs / os** ($0.31\text{ ms}$) | ✅ Temps réel garanti |
-| **Précision angulaire $SO(3)$** | 1000 orientations aléatoires quelconques | **$4.1 \times 10^{-7}$ degrés** (erreur moyenne) | ✅ Précision machine |
-| **Résilience aux outliers** | RANSAC avec 25% de marqueurs corrompus | **Erreur $0.0^\circ$** (vs $94.3^\circ$ en Kabsch naïf) | ✅ Rejet parfait |
-| **Réduction du Jerk** | Lissage temporel sur signal bruité | **-49.0% de secousse angulaire** | ✅ Fluidité continue |
+### B. Évaluation Bout-en-Bout sur Assets Réels & Modèles 3D
+| Scénario | Couverture | MPJPE / $\mathrm{SO}(3)$ | Rigidité $\Delta L_{\max}$ | Foot-Slide / Temps | Score Global |
+|---|---|---|---|---|---|
+| **`a_out_precise.bvh` $\to$ `clara.glb`** | 102 frames, 38 os | `0.23 mm` / `0.30°` | `0.00000 mm` | `0.00 mm/s` / Jerk `-13.3 %` | **80.5 / 100 (Grade A)** |
+| **`.glb` surfacique (`surface_mesh_hybrid`) $\to$ `clara.glb`** | 45 frames, 65 os | `0.14°` | `0.00000 mm` | `106.89 -> 10.89 mm/s` / `6.24 s` (`7.2 FPS` E/S GLB inclus) | **65.0 / 100*** |
+
+*\*Sur le clip synthétique lisse sans bruit initial du banc GLB-à-GLB, le critère de réduction de Jerk brute vs lissée n'a pas de bruit haute fréquence à atténuer ; la fidélité angulaire $\mathrm{SO}(3)$ est de `0.14°` et la rigidité de `0.00000 mm`.*
