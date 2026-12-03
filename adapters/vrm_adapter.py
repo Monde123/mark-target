@@ -1,84 +1,81 @@
 """
 Module adapters.vrm_adapter
 ===================================
-Adaptateur VRM (format basé sur glTF avec extension VRM Humanoid):
-- Lit la bind pose et la hiérarchie humanoid VRM
-- Sérialise et injecte les canaux d'animation dans le conteneur VRM (glTF)
+Adaptateur bidirectionnel VRM (format glTF avec extension VRM Humanoid) :
+- SourceAdapter : lit un .vrm animé et extrait les marqueurs 3D (surface + cages)
+- TargetAdapter : lit la bind pose (avec échelles & parents) et exporte les pistes glTF
 """
 from __future__ import annotations
 
-import json
 import numpy as np
 from typing import Dict, List, Optional, Tuple, Any
-from pygltflib import (
-    GLTF2,
-    Animation,
-    AnimationChannel,
-    AnimationChannelTarget,
-    AnimationSampler,
-    Accessor,
-    BufferView,
-)
+from pygltflib import GLTF2
 
-from adapters.base import TargetAdapter, TargetSkeleton
-from core.geometry import quat_identity, quat_mul, quat_normalize
+from adapters.base import SourceAdapter, TargetAdapter, TargetSkeleton, MarkerFrameSequence
+from adapters.gltf_utils import (
+    compute_scene_world_transforms,
+    export_gltf_animation,
+    load_gltf_animation_sequence,
+    node_local_trs,
+)
 from mappings.standard_humanoid import VRM_TO_STANDARD
 
 
-class VRMAdapter(TargetAdapter):
-    """Adaptateur pour les avatars 3D au format VRM."""
+class VRMAdapter(SourceAdapter, TargetAdapter):
+    """Adaptateur bidirectionnel pour les avatars 3D au format VRM."""
 
-    def load_skeleton(self, target_model_path: str, **kwargs) -> TargetSkeleton:
-        """Parse un avatar VRM et extrait les os humanoid standardisés."""
-        gltf = GLTF2().load(target_model_path)
+    def _inspect_vrm(self, model_path: str):
+        gltf = GLTF2().load(model_path)
         nodes = gltf.nodes
 
-        # Recherche de l'extension VRM dans les extensions du gltf
         vrm_ext = None
         if hasattr(gltf, "extensions") and gltf.extensions:
             vrm_ext = gltf.extensions.get("VRM") or gltf.extensions.get("VRMC_vrm")
 
-        # Map index de noeud -> nom standard
         node_to_vrm_bone: Dict[int, str] = {}
         if vrm_ext and "humanoid" in vrm_ext:
             human_bones = vrm_ext["humanoid"].get("humanBones", [])
-            for hb in human_bones:
-                bone_type = hb.get("bone")
-                node_idx = hb.get("node")
-                if bone_type and node_idx is not None:
-                    node_to_vrm_bone[node_idx] = bone_type
+            if isinstance(human_bones, list):
+                for hb in human_bones:
+                    bone_type = hb.get("bone")
+                    node_idx = hb.get("node")
+                    if bone_type and node_idx is not None:
+                        node_to_vrm_bone[int(node_idx)] = bone_type
+            elif isinstance(human_bones, dict):
+                # Format VRM 1.0 (VRMC_vrm) : {"hips": {"node": 12}, ...}
+                for bone_type, info in human_bones.items():
+                    if isinstance(info, dict) and info.get("node") is not None:
+                        node_to_vrm_bone[int(info["node"])] = bone_type
 
-        # Parents et rotations locales
-        node_local_quat: Dict[int, np.ndarray] = {}
         parent_of_idx: Dict[int, int] = {}
+        node_local_quat: Dict[int, np.ndarray] = {}
+        node_local_trans: Dict[int, np.ndarray] = {}
         for i, node in enumerate(nodes):
             for child in (node.children or []):
                 parent_of_idx[child] = i
-            if node.rotation is None:
-                node_local_quat[i] = quat_identity()
-            else:
-                x, y, z, w = node.rotation
-                node_local_quat[i] = np.array([w, x, y, z], dtype=np.float64)
+            t, q, _ = node_local_trs(node)
+            node_local_trans[i] = t
+            node_local_quat[i] = q
 
-        cache_q: Dict[int, np.ndarray] = {}
-
-        def global_pose(i: int) -> np.ndarray:
-            if i in cache_q:
-                return cache_q[i]
-            if i not in parent_of_idx:
-                q = node_local_quat[i]
-            else:
-                q = quat_mul(global_pose(parent_of_idx[i]), node_local_quat[i])
-            cache_q[i] = q
-            return q
+        world_mats, world_quats = compute_scene_world_transforms(nodes, parent_of_idx)
 
         Q_rest: Dict[str, np.ndarray] = {}
+        Pos_rest: Dict[str, np.ndarray] = {}
+        bind_local: Dict[str, np.ndarray] = {}
+        bind_local_trans: Dict[str, np.ndarray] = {}
         parents: Dict[str, Optional[str]] = {}
         raw_names: Dict[str, str] = {}
+        node_name_of: Dict[int, str] = {}
+        non_joint_parent_rotations: Dict[str, np.ndarray] = {}
+        non_joint_parent_matrices: Dict[str, np.ndarray] = {}
 
         for n_idx, vrm_bone in node_to_vrm_bone.items():
             std_name = VRM_TO_STANDARD.get(vrm_bone, vrm_bone)
-            Q_rest[std_name] = global_pose(n_idx)
+            node_name_of[n_idx] = std_name
+            Q_rest[std_name] = world_quats[n_idx]
+            Pos_rest[std_name] = world_mats[n_idx][:3, 3].copy()
+            bind_local[std_name] = node_local_quat[n_idx]
+            bind_local_trans[std_name] = node_local_trans[n_idx]
             raw_names[std_name] = nodes[n_idx].name or f"node_{n_idx}"
 
             p_idx = parent_of_idx.get(n_idx)
@@ -90,13 +87,109 @@ class VRMAdapter(TargetAdapter):
                 parents[std_name] = VRM_TO_STANDARD.get(parent_vrm, parent_vrm)
             else:
                 parents[std_name] = None
+                imm_parent = parent_of_idx.get(n_idx)
+                if imm_parent is not None:
+                    non_joint_parent_rotations[std_name] = world_quats[imm_parent]
+                    non_joint_parent_matrices[std_name] = world_mats[imm_parent]
+
+        root_name = "Hips" if "Hips" in parents else next((b for b, p in parents.items() if p is None), "Hips")
+        return (
+            gltf,
+            sorted(node_to_vrm_bone.keys()),
+            node_name_of,
+            parent_of_idx,
+            Q_rest,
+            Pos_rest,
+            bind_local,
+            bind_local_trans,
+            parents,
+            raw_names,
+            non_joint_parent_rotations,
+            non_joint_parent_matrices,
+            root_name,
+        )
+
+    def load_skeleton(self, target_model_path: str, **kwargs) -> TargetSkeleton:
+        """Parse un avatar VRM et extrait les os humanoid standardisés."""
+        (
+            _gltf,
+            _joint_nodes,
+            _node_name_of,
+            _parent_of_idx,
+            Q_rest,
+            Pos_rest,
+            bind_local,
+            bind_local_trans,
+            parents,
+            raw_names,
+            non_joint_parent_rotations,
+            non_joint_parent_matrices,
+            root_name,
+        ) = self._inspect_vrm(target_model_path)
 
         return TargetSkeleton(
             rest_rotations=Q_rest,
             parents=parents,
             raw_names=raw_names,
-            root_name="Hips",
+            bind_local_rotations=bind_local,
+            bind_local_translations=bind_local_trans,
+            rest_positions=Pos_rest,
+            non_joint_parent_rotations=non_joint_parent_rotations,
+            non_joint_parent_matrices=non_joint_parent_matrices,
+            root_name=root_name,
             fps=30.0,
+        )
+
+    def load(self, source_path: str, **kwargs) -> MarkerFrameSequence:
+        """Charge un fichier VRM animé et extrait sa séquence de marqueurs 3D."""
+        (
+            gltf,
+            joint_nodes,
+            node_name_of,
+            parent_of_idx,
+            Q_rest,
+            Pos_rest,
+            _bind_local,
+            _bind_local_trans,
+            parents,
+            _raw_names,
+            _nj_rot,
+            _nj_mat,
+            root_name,
+        ) = self._inspect_vrm(source_path)
+
+        data = load_gltf_animation_sequence(
+            gltf=gltf,
+            canonical_name_fn=lambda s: s,
+            skeleton_parents=parents,
+            skeleton_rest_pos=Pos_rest,
+            skeleton_rest_rot=Q_rest,
+            joint_nodes=joint_nodes,
+            node_name_of=node_name_of,
+            parent_of_idx=parent_of_idx,
+            root_name=root_name,
+            anim_index=int(kwargs.get("anim_index", 0)),
+            fps=kwargs.get("fps", None),
+            use_surface_markers=bool(kwargs.get("use_surface_markers", True)),
+            max_markers_per_bone=int(kwargs.get("max_markers_per_bone", 6)),
+        )
+
+        return MarkerFrameSequence(
+            frames_markers=data["frames_markers"],
+            rest_markers=data["rest_markers"],
+            weights=data["weights"],
+            root_rotations=data["root_rotations"],
+            root_translations=data["root_translations"],
+            joint_rotations=data["joint_rotations"],
+            joint_positions=data["joint_positions"],
+            rest_joint_positions=Pos_rest,
+            parents=parents,
+            fps=data["fps"],
+            source_kind=data["source_kind"],
+            metadata={
+                "surface_bones_count": data["surface_bones_count"],
+                "total_bones_count": data["total_bones_count"],
+            },
         )
 
     def export_animation(
@@ -111,110 +204,23 @@ class VRMAdapter(TargetAdapter):
     ) -> None:
         """Exporte l'animation sur le modèle VRM avec de vraies pistes d'animation glTF."""
         gltf = GLTF2().load(target_model_path)
-        if not animation_clip:
-            gltf.save(output_path)
-            return
-
-        fps = skeleton.fps if (skeleton.fps and skeleton.fps > 0) else 30.0
-        if frame_time is not None and frame_time > 0:
-            fps = 1.0 / frame_time
-        n_frames = len(animation_clip)
-        time_array = np.arange(n_frames, dtype=np.float32) / fps
-
         node_map: Dict[str, int] = {}
         for idx, node in enumerate(gltf.nodes):
             if node.name:
                 node_map[node.name] = idx
 
-        # Association via raw_names du squelette
-        for std_name, raw_n in skeleton.raw_names.items():
-            if raw_n in node_map:
-                node_map[std_name] = node_map[raw_n]
+        if skeleton.raw_names:
+            for std_name, raw_n in skeleton.raw_names.items():
+                if raw_n in node_map:
+                    node_map[std_name] = node_map[raw_n]
 
-        blob = bytearray(gltf.binary_blob() or b"")
-        pad = (4 - (len(blob) % 4)) % 4
-        blob.extend(b"\x00" * pad)
-
-        time_bytes = time_array.tobytes()
-        time_bv_idx = len(gltf.bufferViews)
-        gltf.bufferViews.append(
-            BufferView(buffer=0, byteOffset=len(blob), byteLength=len(time_bytes))
+        export_gltf_animation(
+            gltf=gltf,
+            output_path=output_path,
+            animation_clip=animation_clip,
+            skeleton=skeleton,
+            node_map=node_map,
+            animation_name=animation_name,
+            frame_time=frame_time,
+            replace_existing=bool(kwargs.get("replace_existing", True)),
         )
-        blob.extend(time_bytes)
-        pad = (4 - (len(blob) % 4)) % 4
-        blob.extend(b"\x00" * pad)
-
-        time_acc_idx = len(gltf.accessors)
-        gltf.accessors.append(
-            Accessor(
-                bufferView=time_bv_idx,
-                byteOffset=0,
-                componentType=5126,
-                count=n_frames,
-                type="SCALAR",
-                min=[float(time_array[0])],
-                max=[float(time_array[-1])],
-            )
-        )
-
-        anim = Animation(name=animation_name)
-        sampler_idx = 0
-
-        all_bones = set()
-        for f in animation_clip:
-            all_bones.update(f.get("bones", {}).keys())
-
-        for bone_name in sorted(all_bones):
-            node_idx = node_map.get(bone_name)
-            if node_idx is None:
-                continue
-
-            quats_xyzw = []
-            for f in animation_clip:
-                q = f["bones"].get(bone_name, quat_identity())
-                quats_xyzw.append([q[1], q[2], q[3], q[0]])
-
-            quats_np = np.array(quats_xyzw, dtype=np.float32)
-            quat_bytes = quats_np.tobytes()
-
-            quat_bv_idx = len(gltf.bufferViews)
-            gltf.bufferViews.append(
-                BufferView(buffer=0, byteOffset=len(blob), byteLength=len(quat_bytes))
-            )
-            blob.extend(quat_bytes)
-            pad = (4 - (len(blob) % 4)) % 4
-            blob.extend(b"\x00" * pad)
-
-            quat_acc_idx = len(gltf.accessors)
-            gltf.accessors.append(
-                Accessor(
-                    bufferView=quat_bv_idx,
-                    byteOffset=0,
-                    componentType=5126,
-                    count=n_frames,
-                    type="VEC4",
-                )
-            )
-
-            anim.samplers.append(
-                AnimationSampler(
-                    input=time_acc_idx,
-                    output=quat_acc_idx,
-                    interpolation="LINEAR",
-                )
-            )
-            anim.channels.append(
-                AnimationChannel(
-                    sampler=sampler_idx,
-                    target=AnimationChannelTarget(node=node_idx, path="rotation"),
-                )
-            )
-            sampler_idx += 1
-
-        if anim.channels:
-            gltf.animations.append(anim)
-
-        if gltf.buffers:
-            gltf.buffers[0].byteLength = len(blob)
-        gltf.set_binary_blob(bytes(blob))
-        gltf.save(output_path)

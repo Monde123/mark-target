@@ -94,38 +94,61 @@ class MarkerObserver:
 
         return results
 
+    def export_observation_json(
+        self,
+        output_path: str,
+        source_name: str = "Source BVH",
+        target_name: Optional[str] = None,
+        indent: Optional[int] = None,
+    ) -> str:
+        """
+        Exporte le payload diagnostic au format JSON.
+        """
+        payload = self.build_diagnostic_payload(source_name=source_name, target_name=target_name)
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=indent)
+        return output_path
+
+
+    
     def compute_kinematics(self) -> Dict[str, Dict[str, Any]]:
         """
-        Calcule les profils de vitesse et d'accélération pour le joint pivot (marqueur M0).
+        Calcule les profils de vitesse et d'accélération pour le joint pivot (marqueur M0),
+        en ignorant proprement les frames manquantes (NaN) sans injecter d'origine [0, 0, 0].
         """
         kinematics: Dict[str, Dict[str, Any]] = {}
 
         for bone in self.rest_cages:
             positions: List[np.ndarray] = []
+            missing_count = 0
             for frame in self.frames_cages:
-                if bone in frame and len(frame[bone]) > 0:
-                    positions.append(frame[bone][0])  # M0 = position du joint
+                if bone in frame and len(frame[bone]) > 0 and np.isfinite(frame[bone][0]).all():
+                    positions.append(np.asarray(frame[bone][0], dtype=np.float64))
                 else:
-                    positions.append(np.zeros(3))
+                    positions.append(np.full(3, np.nan, dtype=np.float64))
+                    missing_count += 1
 
             pos_arr = np.array(positions, dtype=np.float64)  # (N_frames, 3)
+            valid_indices = np.where(np.isfinite(pos_arr).all(axis=1))[0]
 
-            if len(pos_arr) < 2:
+            if len(valid_indices) < 2:
                 kinematics[bone] = {
                     "max_speed": 0.0,
                     "mean_speed": 0.0,
                     "max_accel": 0.0,
+                    "missing_frames": missing_count,
                 }
                 continue
 
-            # Vitesse : v(t) = ||p(t) - p(t-1)|| / dt
-            diffs = np.diff(pos_arr, axis=0)
-            speeds = np.linalg.norm(diffs, axis=1) / self.dt  # (N-1,)
+            # Vitesse calculée uniquement sur les intervalles valides consécutifs
+            valid_pos = pos_arr[valid_indices]
+            dt_steps = np.diff(valid_indices).astype(np.float64) * self.dt
+            vel_vecs = np.diff(valid_pos, axis=0) / dt_steps[:, None]
+            speeds = np.linalg.norm(vel_vecs, axis=1)
 
-            # Accélération : a(t) = ||v(t) - v(t-1)|| / dt
-            if len(diffs) > 1:
-                v_diffs = np.diff(diffs / self.dt, axis=0)
-                accels = np.linalg.norm(v_diffs, axis=1) / self.dt
+            if len(vel_vecs) > 1:
+                dt_accel = 0.5 * (dt_steps[:-1] + dt_steps[1:])
+                accels = np.linalg.norm(np.diff(vel_vecs, axis=0) / dt_accel[:, None], axis=1)
                 max_accel = float(np.max(accels)) if len(accels) > 0 else 0.0
             else:
                 max_accel = 0.0
@@ -134,21 +157,20 @@ class MarkerObserver:
                 "max_speed": float(np.max(speeds)) if len(speeds) > 0 else 0.0,
                 "mean_speed": float(np.mean(speeds)) if len(speeds) > 0 else 0.0,
                 "max_accel": max_accel,
+                "missing_frames": missing_count,
             }
 
         return kinematics
 
-    def compute_frames_axes(self) -> List[Dict[str, Dict[str, List[float]]]]:
+    def compute_frames_axes(self) -> List[Dict[str, Dict[str, Any]]]:
         """
-        Calcule pour chaque os et chaque frame le trièdre orthonormé local (axes RGB) :
-        - X (Rouge) : Axe longitudinal de l'os (du joint parent M0 vers l'enfant M1)
-        - Y (Vert)  : Axe de flexion latérale (vers le marqueur M2)
-        - Z (Bleu)  : Axe orthogonal normalisé (X cross Y, fixant le twist de M3)
+        Calcule pour chaque os et chaque frame le trièdre orthonormé local (axes RGB)
+        et vérifie la chiralité du 4e marqueur M3 (tétraèdre direct non dégénéré).
         """
-        frames_axes: List[Dict[str, Dict[str, List[float]]]] = []
+        frames_axes: List[Dict[str, Dict[str, Any]]] = []
 
         for frame in self.frames_cages:
-            bone_axes: Dict[str, Dict[str, List[float]]] = {}
+            bone_axes: Dict[str, Dict[str, Any]] = {}
             for bone, pts in frame.items():
                 if len(pts) < 4:
                     continue
@@ -177,15 +199,20 @@ class MarkerObserver:
                     uy = np.cross(fallback, ux)
                     uy = uy / np.linalg.norm(uy)
 
-                # Vecteur orthogonal (Z = X x Y)
+                # Vecteur orthogonal (Z = X x Y) et contrôle de chiralité de M3
                 uz = np.cross(ux, uy)
                 uz = uz / max(float(np.linalg.norm(uz)), 1e-6)
+                v_orth_m3 = m3 - mid
+                signed_m3_proj = float(np.dot(uz, v_orth_m3))
+                m3_valid = bool(signed_m3_proj > 1e-5)
 
                 bone_axes[bone] = {
                     "origin": [float(c) for c in m0],
                     "axis_x": [float(c) for c in ux],
                     "axis_y": [float(c) for c in uy],
                     "axis_z": [float(c) for c in uz],
+                    "m3_chirality_valid": m3_valid,
+                    "m3_signed_offset": signed_m3_proj,
                 }
 
             frames_axes.append(bone_axes)
@@ -217,22 +244,34 @@ class MarkerObserver:
                 frame_dict[bone] = [[float(coord) for coord in pt] for pt in pts]
             frames_list.append(frame_dict)
 
-        # Synthèse des diagnostics par os
+        # Synthèse des diagnostics par os (incluant rang géométrique réel)
         diagnostics: Dict[str, Dict[str, Any]] = {}
-        for bone in self.rest_cages:
+        for bone, rest_pts in self.rest_cages.items():
             rig = rigidity_data.get(bone, {})
             kin = kinematics_data.get(bone, {})
-            pts_count = len(self.rest_cages[bone])
+            pts_count = len(rest_pts)
+            dof = 0
+            if pts_count >= 3:
+                centered = rest_pts - rest_pts.mean(axis=0)
+                s = np.linalg.svd(centered, compute_uv=False)
+                dof = 3 if (s[0] > 1e-8 and s[1] / s[0] >= 1e-3) else 2
+            elif pts_count == 2:
+                dof = 2
 
             diagnostics[bone] = {
                 "markers_count": pts_count,
-                "dof_supported": 3 if pts_count >= 3 else (2 if pts_count == 2 else 0),
+                "dof_supported": dof,
                 "is_rigid": rig.get("is_rigid", True),
                 "max_rigidity_deviation": rig.get("max_rigidity_deviation", 0.0),
+                "relative_rigidity_deviation": rig.get("relative_rigidity_deviation", 0.0),
                 "max_speed_m_s": kin.get("max_speed", 0.0),
                 "mean_speed_m_s": kin.get("mean_speed", 0.0),
                 "max_accel_m_s2": kin.get("max_accel", 0.0),
+                "missing_frames": kin.get("missing_frames", 0),
             }
+
+        counts = {len(pts) for pts in self.rest_cages.values()}
+        cage_type = "rigid_tetrahedron_4pts" if counts == {4} else f"multi_marker_cloud_{sorted(counts)}"
 
         payload: Dict[str, Any] = {
             "metadata": {
@@ -241,28 +280,13 @@ class MarkerObserver:
                 "fps": float(self.fps),
                 "frame_count": self.n_frames,
                 "bone_count": len(self.rest_cages),
-                "marker_cage_type": "rigid_tetrahedron_4pts",
+                "marker_cage_type": cage_type,
             },
             "bones_hierarchy": self.bones_hierarchy,
-            "rest_cages": rest_dict,
-            "frames": frames_list,
-            "axes": frames_axes,
-            "diagnostics": diagnostics,
-        }
-
+                        "rest_cages": rest_dict,
+                        "frames": frames_list,
+                        "axes": frames_axes,
+                        "diagnostics": diagnostics,
+                    }
+            
         return payload
-
-    def export_observation_json(
-        self,
-        output_path: str,
-        source_name: str = "Source BVH",
-        target_name: Optional[str] = None,
-        indent: Optional[int] = None,
-    ) -> str:
-        """
-        Exporte le payload diagnostic au format JSON.
-        """
-        payload = self.build_diagnostic_payload(source_name=source_name, target_name=target_name)
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=indent)
-        return output_path

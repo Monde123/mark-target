@@ -17,6 +17,8 @@ from markers.ransac_filter import (
     ransac_kabsch_alignment,
     compute_green_lagrange_strain,
 )
+from markers.virtual_cage import VirtualBoneCageGenerator
+from markers.observer import MarkerObserver
 
 __all__ = [
     "segment_submesh_by_mask",
@@ -27,4 +29,6 @@ __all__ = [
     "compute_marker_stability_weights",
     "ransac_kabsch_alignment",
     "compute_green_lagrange_strain",
+    "VirtualBoneCageGenerator",
+    "MarkerObserver",
 ]
