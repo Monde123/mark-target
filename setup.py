@@ -1,20 +1,16 @@
 from setuptools import find_packages, setup
 
-subpackages = find_packages(exclude=("tests", "tests.*", "docs", "examples", "generated_mixamo"))
-
 setup(
     name="mark-target",
-    version="2.0.0",
+    version="2.1.0",
     description="Moteur universel de retargeting cinématique 3D par marqueurs de surface et cages rigides (100% CPU SVD)",
     author="Pipeline Signes Team",
-    packages=subpackages + ["mark_target"],
-    package_dir={"mark_target": "."},
-    py_modules=["cli", "run_marker_retarget", "quickstart"],
+    packages=find_packages(where="src"),
+    package_dir={"": "src"},
     package_data={
-        "": [
+        "mark_target": [
             "visualizer/*.html",
             "visualizer/*.js",
-            "visualizer/*.json",
             "mappings/profiles/*.json",
         ],
     },
@@ -31,8 +27,8 @@ setup(
     },
     entry_points={
         "console_scripts": [
-            "target=cli:main",
-            "mark-target=cli:main",
+            "target=mark_target.cli:main",
+            "mark-target=mark_target.cli:main",
         ],
     },
     classifiers=[

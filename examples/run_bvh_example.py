@@ -23,7 +23,7 @@ def main():
 
     cmd = [
         sys.executable,
-        os.path.join(ROOT_DIR, "run_marker_retarget.py"),
+        os.path.join(ROOT_DIR, "tools", "run_marker_retarget.py"),
         "--source", SAMPLE_BVH,
         "--source-type", "bvh",
         "--target", SAMPLE_BVH,

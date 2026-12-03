@@ -8,8 +8,8 @@ lors de l'exportation d'animations glTF.
 import pytest
 import numpy as np
 
-from adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
-from core.geometry import (
+from mark_target.adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
+from mark_target.core.geometry import (
     quat_identity,
     quat_mul,
     quat_inv,

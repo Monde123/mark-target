@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mappings.standard_humanoid import STANDARD_HUMANOID_BONES
-from mappings.part_mapper import (
+from mark_target.mappings.standard_humanoid import STANDARD_HUMANOID_BONES
+from mark_target.mappings.part_mapper import (
     BODY_PARTS_SPEC,
     BONE_TO_PART,
     load_part_mapping,
@@ -21,8 +21,8 @@ from mappings.part_mapper import (
     extract_bones_from_asset,
     dump_template_for_asset,
 )
-from mappings.registry import MappingRegistry
-from mappings.auto_mapper import BufferRigMapper
+from mark_target.mappings.registry import MappingRegistry
+from mark_target.mappings.auto_mapper import BufferRigMapper
 
 
 class TestPartMapper(unittest.TestCase):
@@ -125,8 +125,9 @@ class TestPartMapper(unittest.TestCase):
 
     def test_extract_and_dump_real_assets(self):
         """Vérifie l'extraction et la génération de template sur les fichiers réels du repo."""
-        glb_path = "clara.glb"
-        bvh_path = "a_out_precise.bvh"
+        from mark_target.retargeting.pipeline import resolve_sample_path
+        glb_path = resolve_sample_path("clara.glb")
+        bvh_path = resolve_sample_path("a_out_precise.bvh")
 
         if os.path.exists(glb_path):
             bones_glb = extract_bones_from_asset(glb_path)

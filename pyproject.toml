@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mark-target"
-version = "2.0.0"
+version = "2.1.0"
 description = "Moteur universel de retargeting cinématique 3D par marqueurs de surface et cages rigides (100% CPU SVD)"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -17,9 +17,24 @@ dependencies = [
 dev = ["pytest>=7.0.0"]
 
 [project.scripts]
-target = "cli:main"
-mark-target = "cli:main"
+target = "mark_target.cli:main"
+mark-target = "mark_target.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mark_target = [
+    "visualizer/*.html",
+    "visualizer/*.js",
+    "mappings/profiles/*.json",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 addopts = "-v"

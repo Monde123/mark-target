@@ -1,0 +1,202 @@
+{
+  "dataset_version": "1.0.0",
+  "description": "Corpus reel heterogene multi-rigs et multi-formats pour validation visuelle et quantitative de mark-target",
+  "targets": [
+    {
+      "path": "datasets/targets/clara.glb",
+      "role": "target",
+      "format": "glb",
+      "rig_type": "mixamo_armature_rot90_scale001",
+      "size_bytes": 2136580,
+      "notes": "Mixamo 65 os, 6 meshes, Armature +90X / scale 0.01",
+      "skins": 1,
+      "meshes": 6,
+      "joints_total": 65,
+      "animations": 0
+    },
+    {
+      "path": "datasets/targets/clara_restyled.glb",
+      "role": "target",
+      "format": "glb",
+      "rig_type": "mixamo_normalized_1m",
+      "size_bytes": 2239012,
+      "notes": "Clara restylisee 1.75m, scale 1.0, textures PBR",
+      "skins": 1,
+      "meshes": 6,
+      "joints_total": 65,
+      "animations": 0
+    },
+    {
+      "path": "datasets/targets/bella.glb",
+      "role": "target",
+      "format": "glb",
+      "rig_type": "mixamo_armature_rot90_scale001",
+      "size_bytes": 2129312,
+      "notes": "Personnage feminin Mixamo distinct, 6 meshes",
+      "skins": 1,
+      "meshes": 6,
+      "joints_total": 65,
+      "animations": 0
+    },
+    {
+      "path": "datasets/targets/sasha.glb",
+      "role": "target",
+      "format": "glb",
+      "rig_type": "mixamo_identity_1mesh",
+      "size_bytes": 272716,
+      "notes": "Personnage stylise 1 mesh, Armature identite",
+      "skins": 1,
+      "meshes": 1,
+      "joints_total": 65,
+      "animations": 0
+    },
+    {
+      "path": "datasets/targets/exam.vrm",
+      "role": "target",
+      "format": "vrm",
+      "rig_type": "vrm_1_0_VRMC_vrm",
+      "size_bytes": 9053420,
+      "notes": "Avatar VRM 1.0 binaire, 2 skins, 79 joints J_Bip_C_* + springBones",
+      "skins": 2,
+      "meshes": 2,
+      "joints_total": 158,
+      "animations": 0
+    },
+    {
+      "path": "datasets/targets/Seed-san.vrm",
+      "role": "target",
+      "format": "vrm",
+      "rig_type": "vrm_1_0_multi_skin",
+      "size_bytes": 10917800,
+      "notes": "Avatar officiel VRM Consortium, 5 skins (corps sur skin[4]), 51 humanBones",
+      "skins": 5,
+      "meshes": 5,
+      "joints_total": 132,
+      "animations": 0
+    },
+    {
+      "path": "datasets/targets/rain_rigify.glb",
+      "role": "target",
+      "format": "glb",
+      "rig_type": "blender_rigify_395",
+      "size_bytes": 3722308,
+      "notes": "Blender Cloud Rain, 395 os DEF-/CTR-/IK-, 7 meshes",
+      "skins": 1,
+      "meshes": 7,
+      "joints_total": 395,
+      "animations": 0
+    }
+  ],
+  "sources": [
+    {
+      "path": "datasets/sources/mixamo_character.glb",
+      "role": "source",
+      "format": "glb",
+      "rig_type": "mixamo_6skins_6meshes",
+      "size_bytes": 2299296,
+      "notes": "102f, 66 canaux, jambes + translation racine + 6 skins",
+      "skins": 6,
+      "meshes": 6,
+      "joints_total": 390,
+      "animations": 1
+    },
+    {
+      "path": "datasets/sources/rain_animated.glb",
+      "role": "source",
+      "format": "glb",
+      "rig_type": "blender_rigify_395",
+      "size_bytes": 5617888,
+      "notes": "102f, 38 canaux, Rigify 16 meshes",
+      "skins": 1,
+      "meshes": 16,
+      "joints_total": 395,
+      "animations": 1
+    },
+    {
+      "path": "datasets/sources/model_bon.glb",
+      "role": "source",
+      "format": "glb",
+      "rig_type": "mixamo_long_275f",
+      "size_bytes": 2465252,
+      "notes": "275f (9.14s), 50 canaux, bras + doigts + tete",
+      "skins": 1,
+      "meshes": 6,
+      "joints_total": 65,
+      "animations": 1
+    },
+    {
+      "path": "datasets/sources/clara_fused_animation.glb",
+      "role": "source",
+      "format": "glb",
+      "rig_type": "mixamo_calibrated_20f",
+      "size_bytes": 2169060,
+      "notes": "20f, 53 canaux, jambes + translation",
+      "skins": 1,
+      "meshes": 6,
+      "joints_total": 65,
+      "animations": 1
+    },
+    {
+      "path": "datasets/sources/CesiumMan.glb",
+      "role": "source",
+      "format": "glb",
+      "rig_type": "khronos_non_standard_19j",
+      "size_bytes": 438044,
+      "notes": "Khronos locomotion marche complete, 19 os non-standard",
+      "skins": 1,
+      "meshes": 1,
+      "joints_total": 19,
+      "animations": 1
+    },
+    {
+      "path": "datasets/sources/RiggedFigure.glb",
+      "role": "source",
+      "format": "glb",
+      "rig_type": "khronos_non_standard_19j",
+      "size_bytes": 50116,
+      "notes": "Khronos locomotion course/marche, 19 os",
+      "skins": 1,
+      "meshes": 1,
+      "joints_total": 19,
+      "animations": 1
+    },
+    {
+      "path": "datasets/sources/smplx_fused.bvh",
+      "role": "source",
+      "format": "bvh",
+      "rig_type": "smplx_55",
+      "size_bytes": 188092,
+      "notes": "102f, 55 os SMPL-X",
+      "joints_total": 55,
+      "frames": 102
+    },
+    {
+      "path": "datasets/sources/a_out_precise.bvh",
+      "role": "source",
+      "format": "bvh",
+      "rig_type": "body_48_mid_shoulder",
+      "size_bytes": 142072,
+      "notes": "102f, 48 os",
+      "joints_total": 48,
+      "frames": 102
+    },
+    {
+      "path": "datasets/sources/lafan_pose.bvh",
+      "role": "source",
+      "format": "bvh",
+      "rig_type": "lafan_52_1frame",
+      "size_bytes": 12317,
+      "notes": "1f, 52 os pose LAFAN (cas limite 1-frame)",
+      "joints_total": 52,
+      "frames": 1
+    },
+    {
+      "path": "datasets/sources/res_wilor.pk",
+      "role": "source",
+      "format": "pk",
+      "rig_type": "hybrik_wilor_smplx",
+      "size_bytes": 666990,
+      "notes": "102f, pred_xyz_29 + quats + transl depuis video"
+    }
+  ]
+}

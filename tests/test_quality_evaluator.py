@@ -13,8 +13,8 @@ import os
 import unittest
 import numpy as np
 
-from core.geometry import quat_identity, quat_normalize, matrix_to_quaternion
-from benchmark.quality_evaluator import QualityScorecard, RetargetQualityEvaluator
+from mark_target.core.geometry import quat_identity, quat_normalize, matrix_to_quaternion
+from mark_target.benchmark.quality_evaluator import QualityScorecard, RetargetQualityEvaluator
 
 
 class TestQualityEvaluator(unittest.TestCase):
@@ -85,8 +85,9 @@ class TestQualityEvaluator(unittest.TestCase):
 
     def test_evaluate_real_assets_quality(self):
         """Vérifie que l'évaluation des assets réels (a_out_precise.bvh -> clara.glb) atteint la mention A."""
-        source = "a_out_precise.bvh"
-        target = "clara.glb"
+        from mark_target.retargeting.pipeline import resolve_sample_path
+        source = resolve_sample_path("a_out_precise.bvh")
+        target = resolve_sample_path("clara.glb")
         if not os.path.exists(source) or not os.path.exists(target):
             self.skipTest("Assets réels non trouvés sur le disque")
 

@@ -42,14 +42,17 @@ venv.bak/
 .DS_Store
 Thumbs.db
 
-# 3D Models & MoCap binary assets (keep repository pure and lightweight on GitHub)
+# 3D Models, MoCap binaries & dataset evaluation artifacts (keep repository pure; datasets/manifest.json stays tracked)
 *.glb
 *.gltf
 *.vrm
 *.bvh
 *.pk
-verify/out/
+datasets/targets/
+datasets/sources/
+datasets/results/
+retargeted_batch/
 test_*.glb
 test_*.bvh
 examples/output_retargeted.bvh
-visualizer/*.json
+src/mark_target/visualizer/*.json

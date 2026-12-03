@@ -7,10 +7,10 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from markers.ransac_filter import ransac_kabsch_alignment, compute_green_lagrange_strain
-from core.kabsch import kabsch_rotation
-from core.geometry import quaternion_to_matrix
-from retargeting.solver import MarkerRetargetSolver
+from mark_target.markers.ransac_filter import ransac_kabsch_alignment, compute_green_lagrange_strain
+from mark_target.core.kabsch import kabsch_rotation
+from mark_target.core.geometry import quaternion_to_matrix
+from mark_target.retargeting.solver import MarkerRetargetSolver
 
 
 class TestRansacAndDeformation(unittest.TestCase):

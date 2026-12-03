@@ -4,14 +4,14 @@
 import unittest
 import numpy as np
 
-from core.geometry import quat_identity, quat_normalize, quat_mul
-from retargeting.temporal_state import (
+from mark_target.core.geometry import quat_identity, quat_normalize, quat_mul
+from mark_target.retargeting.temporal_state import (
     TemporalRetargetState,
     align_quaternion_hemisphere,
     quaternion_log_map,
     quaternion_exp_map,
 )
-from retargeting.solver import MarkerRetargetSolver
+from mark_target.retargeting.solver import MarkerRetargetSolver
 
 
 class TestTemporalRetargetState(unittest.TestCase):
@@ -83,7 +83,7 @@ class TestTemporalRetargetState(unittest.TestCase):
         # Frame 1 : rotation de 90° autour de Z pour LeftArm
         rot_90_z = np.array([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)])
         # Tourner les points
-        from core.geometry import quaternion_to_matrix
+        from mark_target.core.geometry import quaternion_to_matrix
         R90 = quaternion_to_matrix(rot_90_z)
         pos_t1 = {
             "LeftArm": (R90 @ pos_rest["LeftArm"].T).T,

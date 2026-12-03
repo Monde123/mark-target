@@ -2,11 +2,18 @@
 Exemple d'utilisation minimal et autonome du framework `mark-target`.
 Ne nécessite que Python et NumPy. Aucune donnée externe requise.
 """
+import os
+import sys
+from pathlib import Path
 import numpy as np
 
-from core.geometry import quat_identity, quaternion_to_matrix
-from retargeting.solver import MarkerRetargetSolver
-from retargeting.kinematics import global_to_local_hierarchy
+_SRC = Path(__file__).resolve().parent.parent / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from mark_target.core.geometry import quat_identity, quaternion_to_matrix
+from mark_target.retargeting.solver import MarkerRetargetSolver
+from mark_target.retargeting.kinematics import global_to_local_hierarchy
 
 
 def run_minimal_example():

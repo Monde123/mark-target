@@ -9,7 +9,7 @@ import os
 import json
 import numpy as np
 
-from markers.observer import MarkerObserver
+from mark_target.markers.observer import MarkerObserver
 
 
 class TestMarkerObserver:

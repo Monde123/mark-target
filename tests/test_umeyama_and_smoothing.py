@@ -7,8 +7,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from core.kabsch import kabsch_umeyama_rotation, weighted_kabsch_umeyama_rotation
-from retargeting.smoothing import (
+from mark_target.core.kabsch import kabsch_umeyama_rotation, weighted_kabsch_umeyama_rotation
+from mark_target.retargeting.smoothing import (
     quat_slerp,
     quat_squad,
     compute_squad_control_point,

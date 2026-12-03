@@ -8,9 +8,9 @@ et la préservation stricte de la rigidité des cages tétraédriques sous rotat
 import pytest
 import numpy as np
 
-from markers.virtual_cage import VirtualBoneCageGenerator
-from core.kabsch import kabsch_umeyama_rotation
-from core.geometry import (
+from mark_target.markers.virtual_cage import VirtualBoneCageGenerator
+from mark_target.core.kabsch import kabsch_umeyama_rotation
+from mark_target.core.geometry import (
     matrix_to_quaternion,
     quaternion_to_matrix,
     quat_normalize,

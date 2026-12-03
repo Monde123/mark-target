@@ -10,21 +10,21 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
-from core.geometry import quat_from_axis_angle, quat_identity, quat_normalize, rotate_vector
-from cli import build_parser
-from procedural_65_bone_mixamo_3d_character_generator_and_glb_exporter import (
+from mark_target.adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
+from mark_target.core.geometry import quat_from_axis_angle, quat_identity, quat_normalize, rotate_vector
+from mark_target.cli import build_parser
+from mark_target.benchmark.procedural_character_generator import (
     build_procedural_mixamo_character,
 )
-from retargeting.constraints import (
+from mark_target.retargeting.constraints import (
     DEFAULT_HUMANOID_LIMITS,
     JointConeLimit,
     apply_anatomical_constraints,
     clamp_quaternion_swing_twist,
 )
-from retargeting.foot_lock import solve_two_bone_ik_analytic
-from retargeting.kinematics import world_deltas_to_local_bind_pose
-from retargeting.pipeline import RetargetConfig, Retargeter
+from mark_target.retargeting.foot_lock import solve_two_bone_ik_analytic
+from mark_target.retargeting.kinematics import world_deltas_to_local_bind_pose
+from mark_target.retargeting.pipeline import RetargetConfig, Retargeter
 
 
 class TestFootLockAndConstraints(unittest.TestCase):

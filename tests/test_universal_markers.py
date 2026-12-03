@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from core.geometry import (
+from mark_target.core.geometry import (
     quat_normalize,
     quat_identity,
     quat_inv,
@@ -20,10 +20,10 @@ from core.geometry import (
     quaternion_to_matrix,
     quat_from_two_vectors,
 )
-from core.kabsch import kabsch_rotation, weighted_kabsch_rotation
-from retargeting.solver import MarkerRetargetSolver
-from retargeting.kinematics import global_to_local_hierarchy, local_to_global_hierarchy
-from mappings.registry import MappingRegistry
+from mark_target.core.kabsch import kabsch_rotation, weighted_kabsch_rotation
+from mark_target.retargeting.solver import MarkerRetargetSolver
+from mark_target.retargeting.kinematics import global_to_local_hierarchy, local_to_global_hierarchy
+from mark_target.mappings.registry import MappingRegistry
 
 
 class TestUniversalMarkersModule(unittest.TestCase):

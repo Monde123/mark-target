@@ -4,9 +4,9 @@
 import unittest
 import numpy as np
 
-from mappings.buffer_armature import CanonicalBufferArmature
-from mappings.auto_mapper import AutoBoneIdentifier, BufferRigMapper
-from core.geometry import quat_identity
+from mark_target.mappings.buffer_armature import CanonicalBufferArmature
+from mark_target.mappings.auto_mapper import AutoBoneIdentifier, BufferRigMapper
+from mark_target.core.geometry import quat_identity
 
 
 class TestAutoMapperAndBufferArmature(unittest.TestCase):
@@ -165,7 +165,7 @@ class TestAutoMapperAndBufferArmature(unittest.TestCase):
         q_align = mapper.source_align_rotations.get("LeftArm")
         self.assertIsNotNone(q_align)
         # En tournant le vecteur A-Pose par q_align, on doit obtenir la direction canonique (1, 0, 0)
-        from core.geometry import quaternion_to_matrix
+        from mark_target.core.geometry import quaternion_to_matrix
         R_align = quaternion_to_matrix(q_align)
         u_src = (p_forearm - p_arm) / np.linalg.norm(p_forearm - p_arm)
         u_aligned = R_align @ u_src

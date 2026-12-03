@@ -1,7 +1,7 @@
-# mark-target (v2.0.0) : Moteur Universel de Retargeting Cinématique 3D par Marqueurs
+# mark-target (v2.1.0) : Moteur Universel de Retargeting Cinématique 3D par Marqueurs
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![Tests](https://img.shields.io/badge/tests-73%20tests-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-79%20tests-brightgreen.svg)]()
 [![Platform](https://img.shields.io/badge/platform-CPU%20pure%20(NumPy%20%2B%20SVD)-orange.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
@@ -58,14 +58,14 @@ target eval
 target bench
 target view --serve
 target test
-python quickstart.py
+python examples/quickstart.py
 ```
 
 ---
 
 ## 📊 Performances & Qualité Mesurées (100 % Calculées sans Plafonnement)
 
-Mesures obtenues sur processeur CPU pur (`NumPy SVD`, scripts [benchmark/run_comparative_benchmark.py](file:///D:/dev/mark_target/benchmark/run_comparative_benchmark.py) et [benchmark/quality_evaluator.py](file:///D:/dev/mark_target/benchmark/quality_evaluator.py)) :
+Mesures obtenues sur processeur CPU pur (`NumPy SVD`, scripts [benchmark/run_comparative_benchmark.py](file:///D:/dev/mark_target/src/mark_target/benchmark/run_comparative_benchmark.py) et [benchmark/quality_evaluator.py](file:///D:/dev/mark_target/src/mark_target/benchmark/quality_evaluator.py)) :
 
 | Banc de Mesure | Métrique Mesurée | Résultat Réel |
 |---|---|---|
@@ -78,49 +78,67 @@ Mesures obtenues sur processeur CPU pur (`NumPy SVD`, scripts [benchmark/run_com
 
 ---
 
-## 📁 Architecture Modulaire
+## 📁 Architecture Modulaire (`src/` layout)
 
 ```text
 mark_target/
-├── core/                       # Algèbre géométrique fermée SO(3) / S³ / Kabsch-Umeyama SVD
-│   ├── geometry.py             # Rodrigues, Swing-Twist, trièdres orthonormés, exp/log maps
-│   └── kabsch.py               # SVD Kabsch & Kabsch-Umeyama pondérée / coplanaire
-├── markers/                    # Marqueurs 3D de surface, cages rigides & filtrage robuste
-│   ├── surface_sampling.py     # Farthest Point Sampling (FPS) & sous-maillages rigides
-│   ├── tracker.py              # Extraction géométrique & poids de stabilité LBS
-│   ├── virtual_cage.py         # Cages tétraédriques 4-points + rotation Wahba aux bifurcations
-│   ├── ransac_filter.py        # Consensus RANSAC avec fast-path intégral + Green-Lagrange
-│   └── observer.py             # Analyseur cinématique & export JSON observateur WebGL 3D
-├── mappings/                   # Correspondance sémantique + topologique aveugle aux noms
-│   ├── standard_humanoid.py    # Nomenclature & hiérarchie pivot 55 os humanoïdes
-│   ├── buffer_armature.py      # Ossature Tampon Canonique en T-Pose métrique
-│   ├── auto_mapper.py          # Auto-Identifier + BufferRigMapper (trièdres 3D A/T-Pose)
-│   ├── topological_mapper.py   # Analyseur graphe + axes rig (Y-up/Z-up, T-pose large)
-│   ├── part_mapper.py          # Mapping déclaratif JSON par groupes anatomiques
-│   └── registry.py             # Registre multi-formats extensible
-├── retargeting/                # Solveurs cinématiques, temporels, contraintes & Foot-Lock
-│   ├── pipeline.py             # Moteur unifié Retargeter / RetargetConfig / RetargetReport
-│   ├── kinematics.py           # world_deltas_to_local_bind_pose & FK (échelles/parents Armature)
-│   ├── foot_lock.py            # Verrouillage analytique 2-os loi des cosinus
-│   ├── constraints.py          # Limites biomécaniques sur cône elliptique Swing-Twist
-│   ├── smoothing.py            # Splines sphériques SQUAD C² & Savitzky-Golay
-│   ├── temporal_state.py       # Mémoire récursive S³ / so(3) anti-pop & anti-flip
-│   ├── solver.py               # Solveur bas niveau MarkerRetargetSolver
-│   └── joint_markers.py        # Repli mono-marqueur 2 DoF si cages désactivées
-├── adapters/                   # Entrées/sorties universelles multi-formats
-│   ├── gltf_utils.py           # Noyau glTF 2.0/GLB/VRM (Armature scale+rot, FPS+LBS, splines)
-│   ├── gltf_mixamo_adapter.py  # Adaptateur bidirectionnel .glb / .gltf
-│   ├── vrm_adapter.py          # Adaptateur bidirectionnel VRoid .vrm
-│   ├── bvh_adapter.py          # Adaptateur bidirectionnel MoCap .bvh (+ bvh_parse.py)
-│   └── hybrik_pk_adapter.py    # Chargeur HybrIK/SMPL-X .pk
-├── benchmark/                  # Évaluation scientifique sans plafonnement artificiel
-│   ├── quality_evaluator.py    # RetargetQualityEvaluator & Scorecard /100
-│   └── run_comparative_benchmark.py # Banc CPU SVD, SO(3), RANSAC, Jerk, Foot-Lock, E2E
-├── visualizer/marker_viewer.html # Inspecteur WebGL Three.js (marqueurs, cages, X-ray, axes)
-├── tests/                      # 73 tests unitaires et tests réels modèle-à-modèle 3D
-├── cli.py / quickstart.py / run_marker_retarget.py
-├── pyproject.toml / setup.py / __init__.py / __main__.py
-└── requirements.txt
+├── src/
+│   └── mark_target/
+│       ├── core/                       # Algèbre géométrique fermée SO(3) / S³ / Kabsch-Umeyama SVD
+│       │   ├── geometry.py             # Rodrigues, Swing-Twist, trièdres orthonormés, exp/log maps
+│       │   └── kabsch.py               # SVD Kabsch & Kabsch-Umeyama pondérée / coplanaire
+│       ├── markers/                    # Marqueurs 3D de surface, cages rigides & filtrage robuste
+│       │   ├── surface_sampling.py     # Farthest Point Sampling (FPS) & sous-maillages rigides
+│       │   ├── tracker.py              # Extraction géométrique & poids de stabilité LBS
+│       │   ├── virtual_cage.py         # Cages tétraédriques 4-points + rotation Wahba aux bifurcations
+│       │   ├── ransac_filter.py        # Consensus RANSAC avec fast-path intégral + Green-Lagrange
+│       │   └── observer.py             # Analyseur cinématique & export JSON observateur WebGL 3D
+│       ├── mappings/                   # Correspondance sémantique + topologique aveugle aux noms
+│       │   ├── standard_humanoid.py    # Nomenclature & hiérarchie pivot 55 os humanoïdes
+│       │   ├── buffer_armature.py      # Ossature Tampon Canonique en T-Pose métrique
+│       │   ├── auto_mapper.py          # Auto-Identifier + BufferRigMapper (SMPL-X, Mixamo, Rigify, VRM)
+│       │   ├── topological_mapper.py   # Analyseur graphe + axes rig (Y-up/Z-up, T-pose large)
+│       │   ├── part_mapper.py          # Mapping déclaratif JSON par groupes anatomiques
+│       │   └── registry.py             # Registre multi-formats extensible + profils JSON
+│       ├── retargeting/                # Solveurs cinématiques, temporels, contraintes & Foot-Lock
+│       │   ├── pipeline.py             # Moteur unifié Retargeter / RetargetConfig / RetargetReport
+│       │   ├── kinematics.py           # world_deltas_to_local_bind_pose & FK (échelles/parents Armature)
+│       │   ├── foot_lock.py            # Verrouillage analytique 2-os loi des cosinus
+│       │   ├── constraints.py          # Limites biomécaniques sur cône elliptique Swing-Twist
+│       │   ├── smoothing.py            # Splines sphériques SQUAD C² & Savitzky-Golay
+│       │   ├── temporal_state.py       # Mémoire récursive S³ / so(3) anti-pop & anti-flip
+│       │   ├── solver.py               # Solveur bas niveau MarkerRetargetSolver
+│       │   └── joint_markers.py        # Repli mono-marqueur 2 DoF si cages désactivées
+│       ├── adapters/                   # Entrées/sorties universelles multi-formats (Source & Cible)
+│       │   ├── gltf_utils.py           # Noyau glTF 2.0/GLB/VRM binaire (multi-skins, sparse, matrix)
+│       │   ├── gltf_mixamo_adapter.py  # Adaptateur bidirectionnel .glb / .gltf
+│       │   ├── vrm_adapter.py          # Adaptateur bidirectionnel VRoid .vrm 0.x & 1.0
+│       │   ├── bvh_adapter.py          # Adaptateur bidirectionnel MoCap .bvh (+ bvh_parse.py)
+│       │   └── hybrik_pk_adapter.py    # Chargeur sécurisé HybrIK/SMPL-X/WiLoR .pk
+│       ├── benchmark/                  # Évaluation scientifique & générateur procédural Mixamo
+│       │   ├── quality_evaluator.py    # RetargetQualityEvaluator & Scorecard /100
+│       │   ├── run_comparative_benchmark.py
+│       │   └── procedural_character_generator.py
+│       ├── visualizer/marker_viewer.html
+│       ├── cli.py / __init__.py / __main__.py
+├── tools/
+│   ├── run_dataset_evaluation.py       # Matrice réelle 15 transferts (GLB, VRM, BVH, PK -> VRM, GLB, BVH)
+│   ├── render_comparison.py            # Rendu planches PNG comparatives Blender 5.1 (Face & 3/4)
+│   ├── run_marker_retarget.py
+│   └── procedural_character_generator.py
+├── examples/
+│   ├── quickstart.py
+│   ├── minimal_usage.py
+│   ├── run_bvh_example.py
+│   └── sample_walk.bvh
+├── datasets/
+│   └── manifest.json                   # Inventaire structuré du jeu d'évaluation (cibles & sources)
+├── docs/                               # Documentation technique, roadmap & rapports d'audit
+├── tests/                              # Suite complète de 79 tests unitaires et modèle-à-modèle 3D
+├── archive/verify_phase_a/             # Oracles historiques d'indépendance & non-régression Phase A
+├── .github/workflows/ci.yml
+├── pyproject.toml / setup.py / requirements.txt
+└── README.md
 ```
 
 ---

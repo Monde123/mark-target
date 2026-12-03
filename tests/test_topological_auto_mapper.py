@@ -4,9 +4,9 @@
 import unittest
 import numpy as np
 
-from mappings.buffer_armature import CanonicalBufferArmature
-from mappings.topological_mapper import TopologicalGeometricIdentifier
-from mappings.auto_mapper import BufferRigMapper
+from mark_target.mappings.buffer_armature import CanonicalBufferArmature
+from mark_target.mappings.topological_mapper import TopologicalGeometricIdentifier
+from mark_target.mappings.auto_mapper import BufferRigMapper
 
 
 class TestTopologicalAutoMapper(unittest.TestCase):

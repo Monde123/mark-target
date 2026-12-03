@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import numpy as np
 
-from adapters.hybrik_pk_adapter import HybrIKPKAdapter
+from mark_target.adapters.hybrik_pk_adapter import HybrIKPKAdapter
 
 
 class TestHybrIKPKAdapter(unittest.TestCase):

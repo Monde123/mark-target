@@ -9,24 +9,27 @@ import unittest
 import numpy as np
 from pygltflib import GLTF2
 
-from adapters.bvh_adapter import BVHAdapter
-from adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
-from mappings.auto_mapper import BufferRigMapper
-from retargeting.solver import MarkerRetargetSolver
-from retargeting.temporal_state import TemporalRetargetState
-from retargeting.kinematics import global_to_local_hierarchy
+from mark_target.adapters.bvh_adapter import BVHAdapter
+from mark_target.adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
+from mark_target.mappings.auto_mapper import BufferRigMapper
+from mark_target.retargeting.solver import MarkerRetargetSolver
+from mark_target.retargeting.temporal_state import TemporalRetargetState
+from mark_target.retargeting.kinematics import global_to_local_hierarchy
+from mark_target.retargeting.pipeline import resolve_sample_path
 
 
 class TestEndToEndRealAssets(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not os.path.exists("a_out_precise.bvh") or not os.path.exists("clara.glb"):
+        cls._bvh = resolve_sample_path("a_out_precise.bvh")
+        cls._glb = resolve_sample_path("clara.glb")
+        if not os.path.exists(cls._bvh) or not os.path.exists(cls._glb):
             raise unittest.SkipTest("Assets binaires réels absents (a_out_precise.bvh ou clara.glb)")
 
     def setUp(self):
-        self.bvh_path = "a_out_precise.bvh"
-        self.glb_path = "clara.glb"
+        self.bvh_path = self._bvh
+        self.glb_path = self._glb
         self.output_glb = "test_end_to_end_out.glb"
 
     def tearDown(self):

@@ -14,7 +14,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from core.geometry import (
+from mark_target.core.geometry import (
     quat_identity,
     quat_normalize,
     quat_mul,
@@ -22,10 +22,10 @@ from core.geometry import (
     quaternion_to_matrix,
     rotate_vector,
 )
-from core.kabsch import kabsch_rotation, kabsch_umeyama_rotation
-from retargeting.solver import MarkerRetargetSolver
-from retargeting.temporal_state import TemporalRetargetState
-from retargeting.kinematics import (
+from mark_target.core.kabsch import kabsch_rotation, kabsch_umeyama_rotation
+from mark_target.retargeting.solver import MarkerRetargetSolver
+from mark_target.retargeting.temporal_state import TemporalRetargetState
+from mark_target.retargeting.kinematics import (
     global_to_local_hierarchy,
     local_to_global_hierarchy,
 )

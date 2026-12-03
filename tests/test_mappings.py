@@ -7,7 +7,7 @@ import os
 # Assurer que le module racine est dans le sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from mappings.standard_humanoid import (
+from mark_target.mappings.standard_humanoid import (
     STANDARD_HUMANOID_BONES,
     STANDARD_HUMANOID_PARENTS,
     MIXAMO_TO_STANDARD,
@@ -15,7 +15,7 @@ from mappings.standard_humanoid import (
     SMPLX_TO_STANDARD,
     BVH_TO_STANDARD,
 )
-from mappings.registry import MappingRegistry
+from mark_target.mappings.registry import MappingRegistry
 
 
 class TestMappingSubsystem(unittest.TestCase):

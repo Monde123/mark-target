@@ -41,8 +41,8 @@ from pygltflib import (
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
-from core.geometry import (
+from mark_target.adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
+from mark_target.core.geometry import (
     matrix_to_quaternion,
     quat_angle,
     quat_from_axis_angle,
@@ -53,11 +53,11 @@ from core.geometry import (
     quaternion_to_matrix,
     rotate_vector,
 )
-from procedural_65_bone_mixamo_3d_character_generator_and_glb_exporter import (
+from mark_target.benchmark.procedural_character_generator import (
     build_procedural_mixamo_character,
 )
-from retargeting.kinematics import world_deltas_to_local_bind_pose
-from retargeting.pipeline import RetargetConfig, Retargeter
+from mark_target.retargeting.kinematics import world_deltas_to_local_bind_pose
+from mark_target.retargeting.pipeline import RetargetConfig, Retargeter
 
 
 def _quat_to_gltf_xyzw(q_wxyz: np.ndarray) -> list[float]:
@@ -322,7 +322,9 @@ class Test3DModelMotionRetargeting(unittest.TestCase):
         Transfert complet d'une animation 3D .glb maillée (marqueurs de surface FPS+LBS)
         vers le modèle réel clara.glb (+90° X Armature, scale 0.01), avec rechargement GLB et FK.
         """
-        if not os.path.exists("clara.glb"):
+        from mark_target.retargeting.pipeline import resolve_sample_path
+        clara_path = resolve_sample_path("clara.glb")
+        if not os.path.exists(clara_path):
             self.skipTest("Asset réel clara.glb absent")
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -331,7 +333,7 @@ class Test3DModelMotionRetargeting(unittest.TestCase):
 
             report = Retargeter(
                 RetargetConfig(smoothing_factor=0.30, use_surface_markers=True, use_foot_lock=True)
-            ).retarget(src_anim_glb, "clara.glb", out_clara_glb)
+            ).retarget(src_anim_glb, clara_path, out_clara_glb)
 
             self.assertEqual(report.source_kind, "surface_mesh_hybrid")
             self.assertGreaterEqual(report.matched_bones_count, 50)
@@ -341,7 +343,7 @@ class Test3DModelMotionRetargeting(unittest.TestCase):
             tgt_adapter = GLTFMixamoAdapter()
             src_seq = tgt_adapter.load(src_anim_glb, use_surface_markers=False)
             out_seq = tgt_adapter.load(out_clara_glb, use_surface_markers=False)
-            clara_skel = tgt_adapter.load_skeleton("clara.glb")
+            clara_skel = tgt_adapter.load_skeleton(clara_path)
 
             self.assertEqual(len(out_seq.frames_markers), 36)
 
@@ -456,7 +458,10 @@ class Test3DModelMotionRetargeting(unittest.TestCase):
 
     def test_real_bvh_to_clara_glb_fingers_and_observer_no_regression(self):
         """Vérifie le pipeline unifié sur a_out_precise.bvh -> clara.glb et l'observateur WebGL."""
-        if not os.path.exists("a_out_precise.bvh") or not os.path.exists("clara.glb"):
+        from mark_target.retargeting.pipeline import resolve_sample_path
+        bvh_path = resolve_sample_path("a_out_precise.bvh")
+        clara_path = resolve_sample_path("clara.glb")
+        if not os.path.exists(bvh_path) or not os.path.exists(clara_path):
             self.skipTest("Assets réels manquants")
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -468,7 +473,7 @@ class Test3DModelMotionRetargeting(unittest.TestCase):
                     smoothing_factor=0.35,
                     export_observer_json=obs_json,
                 )
-            ).retarget("a_out_precise.bvh", "clara.glb", out_glb)
+            ).retarget(bvh_path, clara_path, out_glb)
 
             self.assertGreaterEqual(report.matched_bones_count, 36)
             self.assertNotEqual(report.bone_mapping.get("LEFT_HAND_THUMB_MCP"), "mixamorig:Head")
