@@ -19,7 +19,8 @@ import numpy as np
 from core.geometry import matrix_to_quaternion, quat_identity
 from core.kabsch import kabsch_rotation
 
-
+from core.geometry import matrix_to_quaternion, quat_identity, quat_normalize, quaternion_to_matrix
+from core.kabsch import wahba_origin_rotation
 _LENGTH_RATIO = 1e-3
 _PLANE = 1e-4
 _LOCK = 1e-4
@@ -30,6 +31,8 @@ def solve_joint_markers(
     positions_rest: Dict[str, np.ndarray],
     parents: Dict[str, Optional[str]],
     translating: Optional[Any] = None,
+    rest_rotations: Optional[Dict[str, np.ndarray]] = None,
+    prev_quaternions: Optional[Dict[str, np.ndarray]] = None,
 ) -> Tuple[Dict[str, np.ndarray], Dict[str, Any]]:
     """Retourne les rotations monde [w, x, y, z] déduites des seuls points.
 
@@ -98,8 +101,16 @@ def solve_joint_markers(
         matrix, status, rms, length_changed = _fit_rotation(rest_stack, now_stack)
         translating_records = [item for item in records if item[2] is not None]
         if rigid and translating_records:
+            R_parent_rest = None
+            if rest_rotations and bone in rest_rotations and rest_rotations[bone] is not None:
+                R_parent_rest = quaternion_to_matrix(quat_normalize(rest_rotations[bone]))
+            R_prev = None
+            if prev_quaternions and bone in prev_quaternions and prev_quaternions[bone] is not None:
+                R_prev = quaternion_to_matrix(quat_normalize(prev_quaternions[bone]))
             matrix, status, length_changed = _apply_translation_constraint(
-                matrix, status, length_changed, rigid, translating_records
+                matrix, status, length_changed, rigid, translating_records,
+                R_parent_rest=R_parent_rest,
+                R_prev=R_prev,
             )
         solved[bone] = matrix
         quaternions[bone] = matrix_to_quaternion(matrix)
@@ -118,6 +129,116 @@ def solve_joint_markers(
         if collapsed:
             diagnostics[bone]["status"] = "degenerate"
     return quaternions, diagnostics
+
+def _apply_translation_constraint(
+    matrix,
+    status,
+    length_changed,
+    rigid,
+    translating_records,
+    R_parent_rest: Optional[np.ndarray] = None,
+    R_prev: Optional[np.ndarray] = None,
+):
+    """Un seul enfant rigide laisse le roulis libre. Les frères qui translatent peuvent le fixer."""
+    if len(rigid) != 1:
+        if _locked_error(matrix, translating_records, R_parent_rest=R_parent_rest) > _LOCK:
+            return matrix, "non_rigid", True
+        return matrix, status, length_changed
+    kind, twisted = _solve_twist(
+        matrix, rigid[0][0], translating_records,
+        R_parent_rest=R_parent_rest,
+        R_prev=R_prev,
+    )
+    if kind == "unique" and twisted is not None:
+        return twisted, "full", length_changed
+    if kind == "ambiguous" and twisted is not None:
+        return twisted, "twist_ambiguous", length_changed
+    if kind == "impossible":
+        return matrix, "non_rigid", True
+    return matrix, status, length_changed
+
+
+def _solve_twist(
+    swing: np.ndarray,
+    rigid_rest: np.ndarray,
+    translating_records,
+    R_parent_rest: Optional[np.ndarray] = None,
+    R_prev: Optional[np.ndarray] = None,
+):
+    axis = rigid_rest / np.linalg.norm(rigid_rest)
+    B_local = R_parent_rest if R_parent_rest is not None else np.eye(3, dtype=np.float64)
+    axis_local = B_local.T @ axis
+    constrained = False
+    candidates = [0.0]
+    for rest_vec, now_vec, free in translating_records:
+        pulled_world = swing.T @ now_vec
+        pulled = B_local.T @ pulled_world
+        rest_local = B_local.T @ rest_vec
+        parallel = float(np.dot(pulled, axis_local))
+        perp = pulled - parallel * axis_local
+        crossed = np.cross(axis_local, pulled)
+        for index, letter in enumerate("XYZ"):
+            if letter in free:
+                continue
+            amplitude_cos = float(perp[index])
+            amplitude_sin = float(-crossed[index])
+            target = float(rest_local[index] - parallel * axis_local[index])
+            scale = float(np.hypot(amplitude_cos, amplitude_sin))
+            if scale < 1e-8:
+                if abs(target) > _LOCK:
+                    return "impossible", None
+                continue
+            if abs(target) > scale + 1e-6:
+                return "impossible", None
+            constrained = True
+            phase = float(np.arctan2(amplitude_sin, amplitude_cos))
+            delta = float(np.arccos(np.clip(target / scale, -1.0, 1.0)))
+            candidates.append(phase + delta)
+            candidates.append(phase - delta)
+    if not constrained:
+        return "free", None
+    good = []
+    for theta in candidates:
+        wrapped = float((theta + np.pi) % (2.0 * np.pi) - np.pi)
+        if _locked_error(swing @ _rodrigues(axis, wrapped), translating_records, R_parent_rest=B_local) <= _LOCK:
+            good.append(wrapped)
+    if not good:
+        return "impossible", None
+    clusters: list = []
+    for theta in good:
+        if any(abs(float(np.degrees(_wrap(theta - other)))) < 0.05 for other in clusters):
+            continue
+        clusters.append(theta)
+    if R_prev is not None:
+        # Continuité temporelle : choisir la racine minimisant la distance géodésique à R_prev
+        def _geodesic_dist(theta: float) -> float:
+            R_cand = swing @ _rodrigues(axis, theta)
+            tr = float(np.clip((np.trace(R_prev.T @ R_cand) - 1.0) * 0.5, -1.0, 1.0))
+            return float(np.arccos(tr))
+
+        chosen = min(clusters, key=_geodesic_dist)
+    else:
+        chosen = min(clusters, key=lambda theta: abs(theta))
+    matrix = swing @ _rodrigues(axis, chosen)
+    if len(clusters) == 1:
+        return "unique", matrix
+    return "ambiguous", matrix
+
+
+def _wrap(theta: float) -> float:
+    return float((theta + np.pi) % (2.0 * np.pi) - np.pi)
+
+
+def _locked_error(matrix, translating_records, R_parent_rest: Optional[np.ndarray] = None) -> float:
+    B_local = R_parent_rest if R_parent_rest is not None else np.eye(3, dtype=np.float64)
+    worst = 0.0
+    for rest_vec, now_vec, free in translating_records:
+        delta = B_local.T @ (matrix.T @ now_vec - rest_vec)
+        for index, letter in enumerate("XYZ"):
+            if letter in free:
+                continue
+            worst = max(worst, abs(float(delta[index])))
+    return worst
 
 
 def _require_tree(names, parents):
@@ -198,85 +319,6 @@ def _position_axes(translating: Optional[Any]) -> Dict[str, Set[str]]:
     return {name: {"X", "Y", "Z"} for name in translating}
 
 
-def _apply_translation_constraint(matrix, status, length_changed, rigid, translating_records):
-    """Un seul enfant rigide laisse le roulis libre. Les frères qui translatent peuvent le fixer."""
-    if len(rigid) != 1:
-        if _locked_error(matrix, translating_records) > _LOCK:
-            return matrix, "non_rigid", True
-        return matrix, status, length_changed
-    kind, twisted = _solve_twist(matrix, rigid[0][0], translating_records)
-    if kind == "unique" and twisted is not None:
-        return twisted, "full", length_changed
-    if kind == "ambiguous" and twisted is not None:
-        return twisted, "twist_ambiguous", length_changed
-    if kind == "impossible":
-        return matrix, "non_rigid", True
-    return matrix, status, length_changed
-
-
-def _solve_twist(swing, rigid_rest, translating_records):
-    axis = rigid_rest / np.linalg.norm(rigid_rest)
-    constrained = False
-    candidates = [0.0]
-    for rest_vec, now_vec, free in translating_records:
-        pulled = swing.T @ now_vec
-        parallel = float(np.dot(pulled, axis))
-        perp = pulled - parallel * axis
-        crossed = np.cross(axis, pulled)
-        for index, letter in enumerate("XYZ"):
-            if letter in free:
-                continue
-            amplitude_cos = float(perp[index])
-            amplitude_sin = float(-crossed[index])
-            target = float(rest_vec[index] - parallel * axis[index])
-            scale = float(np.hypot(amplitude_cos, amplitude_sin))
-            if scale < 1e-8:
-                if abs(target) > _LOCK:
-                    return "impossible", None
-                continue
-            if abs(target) > scale + 1e-6:
-                return "impossible", None
-            constrained = True
-            phase = float(np.arctan2(amplitude_sin, amplitude_cos))
-            delta = float(np.arccos(np.clip(target / scale, -1.0, 1.0)))
-            candidates.append(phase + delta)
-            candidates.append(phase - delta)
-    if not constrained:
-        return "free", None
-    good = []
-    for theta in candidates:
-        wrapped = float((theta + np.pi) % (2.0 * np.pi) - np.pi)
-        if _locked_error(swing @ _rodrigues(axis, wrapped), translating_records) <= _LOCK:
-            good.append(wrapped)
-    if not good:
-        return "impossible", None
-    clusters: list = []
-    for theta in good:
-        if any(abs(float(np.degrees(_wrap(theta - other)))) < 0.05 for other in clusters):
-            continue
-        clusters.append(theta)
-    chosen = min(clusters, key=lambda theta: abs(theta))
-    matrix = swing @ _rodrigues(axis, chosen)
-    if len(clusters) == 1:
-        return "unique", matrix
-    return "ambiguous", matrix
-
-
-def _wrap(theta: float) -> float:
-    return float((theta + np.pi) % (2.0 * np.pi) - np.pi)
-
-
-def _locked_error(matrix, translating_records) -> float:
-    worst = 0.0
-    for rest_vec, now_vec, free in translating_records:
-        delta = matrix.T @ now_vec - rest_vec
-        for index, letter in enumerate("XYZ"):
-            if letter in free:
-                continue
-            worst = max(worst, abs(float(delta[index])))
-    return worst
-
-
 def _fit_rotation(
     rest_offsets: np.ndarray,
     current_offsets: np.ndarray,
@@ -293,10 +335,9 @@ def _fit_rotation(
         rms = float(np.sqrt(np.mean(np.sum(residual * residual, axis=1))))
         return matrix, "swing_only", rms, length_changed
 
-    if count == 2:
-        matrix = _two_vectors(rest_offsets, current_offsets)
-    else:
-        matrix = _kabsch_about_joint(rest_offsets, current_offsets)
+    # Pour >= 2 enfants : résolution de Wahba/Procrustes ancrée au pivot (origine),
+    # symétrique (indépendante de l'ordre des enfants) et sans soustraction de centroïde.
+    matrix = _wahba_about_joint(rest_offsets, current_offsets)
     if matrix is None:
         longest = int(np.argmax(rest_lengths))
         matrix = _swing(rest_offsets[longest], current_offsets[longest])
@@ -313,8 +354,6 @@ def _fit_rotation(
     if length_changed or (scale > 0.0 and rms / scale > 0.02):
         return matrix, "non_rigid", rms, True
     return matrix, "full", rms, False
-
-
 def _swing(rest_vec: np.ndarray, current_vec: np.ndarray) -> np.ndarray:
     """Rotation minimale qui aligne rest_vec sur current_vec. Le roulis reste nul."""
     source = rest_vec / np.linalg.norm(rest_vec)
@@ -338,7 +377,21 @@ def _swing(rest_vec: np.ndarray, current_vec: np.ndarray) -> np.ndarray:
     angle = float(np.arctan2(sine, cosine))
     return _rodrigues(axis, angle)
 
-
+def _wahba_about_joint(rest_offsets: np.ndarray, current_offsets: np.ndarray) -> Optional[np.ndarray]:
+    """Résout R in SO(3) autour du pivot articulaire (sans soustraction de centroïde)."""
+    if _plane_span(rest_offsets) < _PLANE or _plane_span(current_offsets) < _PLANE:
+        return None
+    try:
+        matrix, _, _ = wahba_origin_rotation(
+            rest_offsets,
+            current_offsets,
+            min_rank_ratio=_PLANE,
+        )
+    except ValueError:
+        return None
+    if np.linalg.det(matrix) < 0.0:
+        return None
+    return matrix
 def _two_vectors(rest_offsets: np.ndarray, current_offsets: np.ndarray) -> Optional[np.ndarray]:
     rest_frame = _basis(rest_offsets[0], rest_offsets[1])
     current_frame = _basis(current_offsets[0], current_offsets[1])

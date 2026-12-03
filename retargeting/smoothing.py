@@ -42,8 +42,11 @@ def quat_slerp(q0: np.ndarray, q1: np.ndarray, t: float) -> np.ndarray:
 
 
 def quat_log(q: np.ndarray) -> np.ndarray:
-    """Logarithme d'un quaternion unitaire vers l'espace tangent R^3."""
+    """Logarithme d'un quaternion unitaire vers l'espace tangent R^3 (hémisphère w >= 0)."""
     q_n = quat_normalize(q)
+    # Canonicalisation sur l'hémisphère positif pour garantir le plus court chemin (angle <= pi)
+    if q_n[0] < 0.0:
+        q_n = -q_n
     w = np.clip(q_n[0], -1.0, 1.0)
     v = q_n[1:4]
     v_norm = np.linalg.norm(v)
@@ -53,8 +56,6 @@ def quat_log(q: np.ndarray) -> np.ndarray:
 
     theta = np.arccos(w)
     return (theta / v_norm) * v
-
-
 def quat_exp(v: np.ndarray) -> np.ndarray:
     """Exponentielle d'un vecteur tangent R^3 vers la 3-sphère des quaternions unitaires S^3."""
     theta = float(np.linalg.norm(v))
@@ -102,13 +103,9 @@ def smooth_quaternion_trajectory(
     use_squad: bool = True,
 ) -> List[np.ndarray]:
     """
-    Filtre temporel adaptatif préservant les orientations :
-    Applique une interpolation spline SQUAD (C2) ou SLERP pour supprimer le jitter haute fréquence.
-    
-    Paramètres:
-        quaternions: liste de N quaternions [w, x, y, z]
-        smoothing_factor: intensité du lissage (0.0 = aucun, 0.5 = modéré, 0.9 = fort)
-        use_squad: si True, utilise la spline sphérique Bézier SQUAD (Shoemake 1985)
+    Filtre temporel adaptatif préservant les orientations sur SO(3) :
+    Applique une spline sphérique SQUAD (C1, Shoemake 1985) évaluée sur des intervalles
+    simples [i-1, i] et [i, i+1] afin d'éviter tout retournement de 180° à haute vitesse.
     """
     n = len(quaternions)
     if n <= 2 or smoothing_factor <= 0.0:
@@ -122,49 +119,75 @@ def smooth_quaternion_trajectory(
             q_curr = -q_curr
         aligned.append(q_curr)
 
-    alpha = np.clip(smoothing_factor, 0.0, 0.85)
+    alpha = float(np.clip(smoothing_factor, 0.0, 0.85))
 
     if use_squad and n >= 4:
-        # Calcul des points de contrôle SQUAD intermédiaires s_i sur la variété S³
+        # Tangentes d'extrémités naturelles (s[0] = q[0], s[-1] = q[-1]) sans inversion de bord
         s = [aligned[0]] * n
         for i in range(1, n - 1):
             s[i] = compute_squad_control_point(aligned[i - 1], aligned[i], aligned[i + 1])
-        s[0] = compute_squad_control_point(aligned[0], aligned[0], aligned[1])
-        s[-1] = compute_squad_control_point(aligned[-2], aligned[-1], aligned[-1])
+        s[0] = aligned[0]
+        s[-1] = aligned[-1]
 
         smoothed = [aligned[0]]
         for i in range(1, n - 1):
-            # Évaluation SQUAD centrée à partir des voisins (i-1 et i+1)
-            q_squad_pred = quat_squad(aligned[i - 1], aligned[i + 1], s[i - 1], s[i + 1], 0.5)
-            # Pondération adaptative entre la frame courante et la prédiction SQUAD C²
-            q_filtered = quat_slerp(aligned[i], q_squad_pred, alpha)
+            # Évaluation SQUAD sur chaque demi-pas simple [i-1, i] et [i, i+1] (t = 0.5)
+            q_left = quat_squad(aligned[i - 1], aligned[i], s[i - 1], s[i], 0.5)
+            q_right = quat_squad(aligned[i], aligned[i + 1], s[i], s[i + 1], 0.5)
+            q_squad_mid = quat_slerp(q_left, q_right, 0.5)
+            q_filtered = quat_slerp(aligned[i], q_squad_mid, alpha)
             smoothed.append(q_filtered)
         smoothed.append(aligned[-1])
         return smoothed
     else:
-        # Fallback SLERP récursif (si n < 4)
+        # Fallback SLERP bidirectionnel (sans déphasage) pour courtes séquences
         smoothed = [aligned[0]]
-        for i in range(1, n):
-            q_smooth = quat_slerp(smoothed[-1], aligned[i], 1.0 - alpha)
-            smoothed.append(q_smooth)
+        for i in range(1, n - 1):
+            q_mid = quat_slerp(aligned[i - 1], aligned[i + 1], 0.5)
+            smoothed.append(quat_slerp(aligned[i], q_mid, alpha))
+        smoothed.append(aligned[-1])
         return smoothed
 
 
 def smooth_translation_trajectory(
     translations: Sequence[np.ndarray],
     window_size: int = 3,
+    preserve_peaks: bool = True,
 ) -> List[np.ndarray]:
-    """Lisse les positions de translation (racine / bassin) par moyenne mobile centrée."""
+    """
+    Lisse les positions de translation (racine / bassin).
+    Lorsque preserve_peaks=True et N >= 5, utilise une régression polynomiale locale
+    quadratique (Savitzky-Golay) qui préserve l'amplitude des sauts paraboliques.
+    """
     arr = np.asarray(translations, dtype=np.float64)
     n = len(arr)
-    if n < window_size or window_size <= 1:
-        return [arr[i] for i in range(n)]
+    if n < 3 or window_size <= 1:
+        return [arr[i].copy() for i in range(n)]
 
-    half = window_size // 2
+    # Garantir une fenêtre impaire symétrique
+    w = int(window_size)
+    if w % 2 == 0:
+        w += 1
+    w = min(w, n if n % 2 == 1 else n - 1)
+    if w < 3:
+        return [arr[i].copy() for i in range(n)]
+
+    half = w // 2
+    if preserve_peaks and w >= 5:
+        res: List[np.ndarray] = []
+        for i in range(n):
+            i_start = max(0, min(n - w, i - half))
+            i_end = i_start + w
+            idx = np.arange(i_start, i_end, dtype=np.float64) - float(i)
+            # Ajustement polynomial d'ordre 2 par moindres carrés (préserve les paraboles)
+            V = np.column_stack([np.ones_like(idx), idx, idx * idx])
+            coeffs, _, _, _ = np.linalg.lstsq(V, arr[i_start:i_end], rcond=None)
+            res.append(coeffs[0])
+        return res
+
     res = []
     for i in range(n):
         i_start = max(0, i - half)
         i_end = min(n, i + half + 1)
         res.append(np.mean(arr[i_start:i_end], axis=0))
-
     return res

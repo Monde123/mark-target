@@ -87,13 +87,20 @@ def quat_from_two_vectors(u: np.ndarray, v: np.ndarray, eps: float = 1e-8) -> np
     return quat_normalize(np.array([w, axis[0], axis[1], axis[2]], dtype=np.float64))
 
 
-def matrix_to_quaternion(R: np.ndarray) -> np.ndarray:
-    """Convertit une matrice de rotation 3x3 en quaternion [w, x, y, z]."""
+def matrix_to_quaternion(R: np.ndarray, ortho_tol: float = 1e-4) -> np.ndarray:
+    """Convertit une matrice de rotation 3x3 propre et orthogonale en quaternion [w, x, y, z]."""
     R = np.asarray(R, dtype=np.float64)
     if R.shape != (3, 3):
         raise ValueError(f"R doit avoir la forme (3,3), reçu {R.shape}")
     if not np.isfinite(R).all():
         raise ValueError("R contient des valeurs non finies (NaN / Inf)")
+
+    # Contrôle d'orthogonalité (R^T R = I_3) pour rejeter tout cisaillement ou mise à l'échelle
+    ortho_err = float(np.linalg.norm(R.T @ R - np.eye(3, dtype=np.float64), ord="fro"))
+    if ortho_err > ortho_tol:
+        raise ValueError(
+            f"R n'est pas orthogonale (||R^T R - I||_F = {ortho_err:.2e} > {ortho_tol})"
+        )
 
     # Anti-réflexion si nécessaire
     det = np.linalg.det(R)
@@ -154,3 +161,102 @@ def quat_angle(q1: np.ndarray, q2: np.ndarray) -> float:
     dot = min(1.0, max(-1.0, dot))
     return 2.0 * float(np.arccos(dot))
 
+def project_to_so3(M: np.ndarray) -> np.ndarray:
+    """Projette une matrice 3x3 sur la variété SO(3) par décomposition SVD (det = +1)."""
+    M_arr = np.asarray(M, dtype=np.float64)
+    if M_arr.shape != (3, 3) or not np.isfinite(M_arr).all():
+        raise ValueError("Matrice 3x3 finie requise pour la projection sur SO(3)")
+    U, _, Vt = np.linalg.svd(M_arr)
+    d = 1.0 if np.linalg.det(U @ Vt) >= 0.0 else -1.0
+    return U @ np.diag([1.0, 1.0, d]) @ Vt
+
+
+def quat_from_axis_angle(axis: np.ndarray, angle_rad: float, eps: float = 1e-12) -> np.ndarray:
+    """Construit un quaternion unitaire [w, x, y, z] à partir d'un axe et d'un angle en radians."""
+    ax = np.asarray(axis, dtype=np.float64).reshape(3)
+    norm = float(np.linalg.norm(ax))
+    if norm < eps or abs(angle_rad) < eps:
+        return quat_identity()
+    u = ax / norm
+    half = 0.5 * float(angle_rad)
+    return quat_normalize(np.array([np.cos(half), *(np.sin(half) * u)], dtype=np.float64))
+
+
+def quat_to_axis_angle(q: np.ndarray, eps: float = 1e-12) -> tuple[np.ndarray, float]:
+    """Extrait (axe unitaire, angle en radians in [0, pi]) d'un quaternion unitaire."""
+    qn = quat_normalize(q)
+    if qn[0] < 0.0:
+        qn = -qn
+    w = float(np.clip(qn[0], -1.0, 1.0))
+    v = qn[1:4]
+    v_norm = float(np.linalg.norm(v))
+    if v_norm < eps:
+        return np.array([1.0, 0.0, 0.0], dtype=np.float64), 0.0
+    angle = 2.0 * float(np.arctan2(v_norm, w))
+    return v / v_norm, angle
+
+
+def swing_twist_decompose(
+    q: np.ndarray,
+    twist_axis: np.ndarray,
+    eps: float = 1e-12,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Décomposition algébrique exacte Swing-Twist : q = q_swing * q_twist.
+    - q_twist : rotation pure autour de `twist_axis` (roulis axial).
+    - q_swing : rotation d'axe strictement orthogonal à `twist_axis` (flexion/abduction).
+    """
+    qn = quat_normalize(q)
+    axis = np.asarray(twist_axis, dtype=np.float64).reshape(3)
+    ax_norm = float(np.linalg.norm(axis))
+    if ax_norm < eps:
+        raise ValueError("L'axe de twist ne peut pas être nul.")
+    u = axis / ax_norm
+
+    proj = float(np.dot(qn[1:4], u)) * u
+    twist_raw = np.array([qn[0], proj[0], proj[1], proj[2]], dtype=np.float64)
+    twist_norm = float(np.linalg.norm(twist_raw))
+
+    if twist_norm < eps:
+        return qn.copy(), quat_identity()
+
+    q_twist = twist_raw / twist_norm
+    if q_twist[0] < 0.0:
+        q_twist = -q_twist
+    q_swing = quat_normalize(quat_mul(qn, quat_inv(q_twist)))
+    if q_swing[0] < 0.0:
+        q_swing = -q_swing
+    return q_swing, q_twist
+
+
+def orthonormal_frame_from_vectors(
+    primary: np.ndarray,
+    secondary_hint: np.ndarray,
+    eps: float = 1e-8,
+) -> np.ndarray:
+    """
+    Construit une base orthonormée directe F in SO(3) (colonnes [e1, e2, e3], det = +1)
+    telle que e1 = primary / ||primary|| et e2 est orthogonalisé vers secondary_hint.
+    """
+    p = np.asarray(primary, dtype=np.float64).reshape(3)
+    np_norm = float(np.linalg.norm(p))
+    if np_norm < eps:
+        return np.eye(3, dtype=np.float64)
+    e1 = p / np_norm
+
+    s = np.asarray(secondary_hint, dtype=np.float64).reshape(3)
+    s_proj = s - float(np.dot(s, e1)) * e1
+    ns = float(np.linalg.norm(s_proj))
+    if ns < eps:
+        fallback = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        if abs(float(np.dot(fallback, e1))) > 0.9:
+            fallback = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        if abs(float(np.dot(fallback, e1))) > 0.9:
+            fallback = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        s_proj = fallback - float(np.dot(fallback, e1)) * e1
+        ns = float(np.linalg.norm(s_proj))
+    e2 = s_proj / max(ns, eps)
+    e3 = np.cross(e1, e2)
+    e3 /= max(float(np.linalg.norm(e3)), eps)
+    e2 = np.cross(e3, e1)
+    return np.column_stack([e1, e2, e3])
