@@ -634,15 +634,13 @@
                 }
             }
 
-            // 4 Marqueurs & Cages
+            // Marqueurs (3+ points surface ou cage tétraédrique 4 points)
             for (const [bone, pts] of Object.entries(frameData)) {
                 if (selectedBone !== 'all' && bone !== selectedBone) continue;
-                if (!pts || pts.length < 4) continue;
+                if (!pts || pts.length < 3) continue;
 
-                const m0 = new THREE.Vector3(pts[0][0], pts[0][1], pts[0][2]);
-                const m1 = new THREE.Vector3(pts[1][0], pts[1][1], pts[1][2]);
-                const m2 = new THREE.Vector3(pts[2][0], pts[2][1], pts[2][2]);
-                const m3 = new THREE.Vector3(pts[3][0], pts[3][1], pts[3][2]);
+                const vecs = pts.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+                const m0 = vecs[0];
 
                 if (!markerHistory[bone]) markerHistory[bone] = [];
                 markerHistory[bone].push(m0.clone());
@@ -651,28 +649,27 @@
                 }
 
                 if (showMarkers) {
-                    const meshM0 = new THREE.Mesh(sphereGeomM0, matM0);
-                    meshM0.position.copy(m0);
-                    markerMeshGroup.add(meshM0);
-
-                    const meshM1 = new THREE.Mesh(sphereGeomSmall, matM1);
-                    meshM1.position.copy(m1);
-                    markerMeshGroup.add(meshM1);
-
-                    const meshM2 = new THREE.Mesh(sphereGeomSmall, matM2);
-                    meshM2.position.copy(m2);
-                    markerMeshGroup.add(meshM2);
-
-                    const meshM3 = new THREE.Mesh(sphereGeomSmall, matM3);
-                    meshM3.position.copy(m3);
-                    markerMeshGroup.add(meshM3);
+                    const mats = [matM0, matM1, matM2, matM3];
+                    vecs.forEach((v, idx) => {
+                        const geom = idx === 0 ? sphereGeomM0 : sphereGeomSmall;
+                        const mat = mats[Math.min(idx, mats.length - 1)];
+                        const mesh = new THREE.Mesh(geom, mat);
+                        mesh.position.copy(v);
+                        markerMeshGroup.add(mesh);
+                    });
                 }
 
                 if (showCages) {
-                    const cagePoints = [
-                        m0, m1,  m0, m2,  m0, m3,
-                        m1, m2,  m2, m3,  m3, m1
-                    ];
+                    const cagePoints = [];
+                    if (vecs.length === 3) {
+                        cagePoints.push(vecs[0], vecs[1], vecs[1], vecs[2], vecs[2], vecs[0]);
+                    } else {
+                        for (let i = 0; i < vecs.length; i++) {
+                            const j = (i + 1) % vecs.length;
+                            cagePoints.push(vecs[i], vecs[j]);
+                            if (i > 0) cagePoints.push(vecs[0], vecs[i]);
+                        }
+                    }
                     const cageGeom = new THREE.BufferGeometry().setFromPoints(cagePoints);
                     const cageMat = new THREE.LineBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0.45 });
                     cageLinesGroup.add(new THREE.LineSegments(cageGeom, cageMat));
