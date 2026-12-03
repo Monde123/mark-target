@@ -33,8 +33,19 @@ from markers.virtual_cage import VirtualBoneCageGenerator
 from mappings.auto_mapper import BufferRigMapper
 from retargeting.temporal_state import TemporalRetargetState
 from retargeting.smoothing import smooth_quaternion_trajectory
+from adapters.base import MarkerFrameSequence, TargetSkeleton
 from adapters.bvh_adapter import BVHAdapter
 from adapters.gltf_mixamo_adapter import GLTFMixamoAdapter
+from retargeting.pipeline import (
+    RetargetConfig,
+    Retargeter,
+    _create_adapter,
+    infer_asset_format,
+)
+from retargeting.kinematics import (
+    forward_kinematics_from_local,
+    topological_bone_order,
+)
 
 
 @dataclass
@@ -287,230 +298,309 @@ class RetargetQualityEvaluator:
         source_path: str = "a_out_precise.bvh",
         target_path: str = "clara.glb",
         run_stress_tests: bool = True,
+        config: Optional[RetargetConfig] = None,
     ) -> QualityScorecard:
-        """Exécute l'évaluation complète de bout-en-bout."""
+        """
+        Évalue scientifiquement de bout-en-bout un transfert de mouvement réel
+        (.bvh, .glb, .gltf, .vrm, .pk -> .glb, .gltf, .vrm, .bvh) via le moteur
+        unifié Retargeter, sans aucun plafonnement artificiel des métriques.
+        """
         if not os.path.exists(source_path):
             raise FileNotFoundError(f"Fichier source introuvable: {source_path}")
         if not os.path.exists(target_path):
             raise FileNotFoundError(f"Fichier cible introuvable: {target_path}")
 
-        # 1. Chargement des modèles
-        src_adapter = BVHAdapter()
-        seq = src_adapter.load(source_path)
+        src_fmt = infer_asset_format(source_path)
+        tgt_fmt = infer_asset_format(target_path)
+        src_adapter = _create_adapter(src_fmt)
+        tgt_adapter = _create_adapter(tgt_fmt)
 
-        tgt_adapter = GLTFMixamoAdapter()
+        load_opts: Dict[str, Any] = {}
+        if src_fmt in ("mixamo", "glb", "gltf", "vrm"):
+            load_opts["use_surface_markers"] = True
+
+        seq = src_adapter.load(source_path, **load_opts)
         skel = tgt_adapter.load_skeleton(target_path)
 
-        # 2. Résolution du mapping
+        cfg_smooth = config or RetargetConfig(smoothing_factor=0.35, use_foot_lock=True)
+        cfg_raw = RetargetConfig(
+            auto_map=cfg_smooth.auto_map,
+            use_virtual_cages=cfg_smooth.use_virtual_cages,
+            use_surface_markers=cfg_smooth.use_surface_markers,
+            use_umeyama=cfg_smooth.use_umeyama,
+            use_ransac=cfg_smooth.use_ransac,
+            ransac_threshold=cfg_smooth.ransac_threshold,
+            max_strain=cfg_smooth.max_strain,
+            use_temporal_prior=False,
+            smoothing_factor=0.0,
+            use_joint_limits=cfg_smooth.use_joint_limits,
+            use_foot_lock=False,
+            root_x_degrees=cfg_smooth.root_x_degrees,
+            custom_mapping=cfg_smooth.custom_mapping,
+            ignored_bones=cfg_smooth.ignored_bones,
+        )
+
+        # Résolution brute vs production (SQUAD + temporel + Foot-Lock)
+        raw_clip, _ = Retargeter(cfg_raw).solve_to_clip(
+            seq, skel, source_format=src_fmt, target_format=tgt_fmt
+        )
+        smooth_clip, report = Retargeter(cfg_smooth).solve_to_clip(
+            seq, skel, source_format=src_fmt, target_format=tgt_fmt
+        )
+
+        mapping = report.bone_mapping
+        tgt_to_src = {tgt: src for src, tgt in mapping.items()}
+
+        src_joint_rest = seq.rest_joint_positions or {
+            b: np.asarray(pts, dtype=np.float64).reshape(-1, 3)[0]
+            for b, pts in seq.rest_markers.items()
+            if len(np.asarray(pts).reshape(-1, 3)) > 0
+        }
         mapper = BufferRigMapper(
             source_bones=list(seq.rest_markers.keys()),
             target_bones=list(skel.parents.keys()),
-            source_rest_positions=seq.rest_markers,
-            target_rest_positions=getattr(skel, "rest_positions", None),
-            source_parents=getattr(seq, "parents", {}),
+            source_rest_positions=src_joint_rest,
+            target_rest_positions=skel.rest_positions,
+            source_parents=seq.parents or {},
             target_parents=skel.parents,
         )
-        mapping = mapper.get_source_to_target_bone_map()
-        align_map = {tgt: mapper.get_source_to_target_alignment(src, tgt) for src, tgt in mapping.items()}
-        tgt_to_src = {tgt: src for src, tgt in mapping.items()}
+        q_w_align = mapper.world_basis_alignment
+        q_w_align_inv = quat_inv(q_w_align)
+        rig_axes = mapper.target_rig_axes
 
-        # 3. Résolution cinématique par Cages & SVD
-        cage_gen = VirtualBoneCageGenerator()
-        rest_cages, frames_cages = cage_gen.generate_bone_cages_sequence(
-            parents=seq.parents,
-            rest_positions=seq.rest_markers,
-            frames_positions=seq.frames_markers,
-            joint_rotations=seq.joint_rotations,
-        )
-
+        # Nuages de marqueurs source pour référence SO(3) directe par Kabsch/Umeyama
         n_frames = len(seq.frames_markers)
-        bind_w = skel.rest_rotations
-        temporal_state = TemporalRetargetState(fps=seq.fps)
-
-        resolved_global_clip: List[Dict[str, np.ndarray]] = []
-        raw_global_clip: List[Dict[str, np.ndarray]] = []
-
-        for t in range(n_frames):
-            cages_t = frames_cages[t]
-            Q_glob_t = {}
-            for tgt_bone in skel.parents:
-                src_bone = tgt_to_src.get(tgt_bone)
-                bind_world = bind_w.get(tgt_bone, quat_identity())
-                if src_bone and src_bone in cages_t and src_bone in rest_cages:
-                    pts_r = rest_cages[src_bone]
-                    pts_curr = cages_t[src_bone]
-                    R_move, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_r, pts_curr)
-                    q_delta = matrix_to_quaternion(R_move)
-
-                    # Alignement de pose
-                    q_align = align_map.get(tgt_bone, quat_identity())
-                    q_delta_aligned = quat_normalize(quat_mul(quat_mul(q_align, q_delta), quat_inv(q_align)))
-                    q_world = quat_normalize(quat_mul(q_delta_aligned, bind_world))
-                    Q_glob_t[tgt_bone] = q_world
-                else:
-                    Q_glob_t[tgt_bone] = bind_world
-            raw_global_clip.append(dict(Q_glob_t))
-
-            # Régularisation temporelle
-            reg_t = {}
-            for b, q in Q_glob_t.items():
-                reg_t[b] = temporal_state.regularize_quaternion(b, q)
-            temporal_state.update_frame(reg_t)
-            resolved_global_clip.append(reg_t)
-
-        # Lissage temporel SQUAD (smoothing factor 0.35)
-        smoothed_global_clip = [dict(f) for f in resolved_global_clip]
-        for bone in skel.parents:
-            bone_rots = [f[bone] for f in resolved_global_clip]
-            smoothed_rots = smooth_quaternion_trajectory(bone_rots, smoothing_factor=0.35)
-            for t_idx, q_s in enumerate(smoothed_rots):
-                smoothed_global_clip[t_idx][bone] = q_s
-
-        # 4. Calcul du MPJPE & Erreur Angulaire SO(3)
-        mpjpe_list = []
-        ang_err_list = []
-
-        # Calcul de l'échelle d'Umeyama moyenne entre source et cible
-        src_torso_h = float(np.linalg.norm(seq.rest_markers.get("Spine2", np.array([0, 1.2, 0])) - seq.rest_markers.get("Hips", np.zeros(3))))
-        tgt_torso_h = float(np.linalg.norm(skel.rest_positions.get("mixamorig:Spine2", np.array([0, 1.2, 0])) - skel.rest_positions.get("mixamorig:Hips", np.zeros(3))))
-        scale_ratio = tgt_torso_h / max(src_torso_h, 1e-4)
-
-        for t in range(n_frames):
-            fk_tgt = cls.compute_forward_kinematics(
-                skel.parents, skel.rest_positions, smoothed_global_clip[t]
+        rest_clouds: Dict[str, np.ndarray] = {}
+        frames_clouds: List[Dict[str, np.ndarray]] = [{} for _ in range(n_frames)]
+        need_cages = [
+            b for b in seq.rest_markers
+            if np.asarray(seq.rest_markers[b]).reshape(-1, 3).shape[0] < 3
+        ]
+        if need_cages and seq.parents:
+            cage_gen = VirtualBoneCageGenerator()
+            rest_cages, frames_cages = cage_gen.generate_bone_cages_sequence(
+                parents=seq.parents,
+                rest_positions=src_joint_rest,
+                frames_positions=[
+                    {
+                        b: np.asarray(pts, dtype=np.float64).reshape(-1, 3)[0]
+                        for b, pts in f.items()
+                        if len(np.asarray(pts).reshape(-1, 3)) > 0
+                    }
+                    for f in seq.frames_markers
+                ],
+                joint_rotations=seq.joint_rotations,
             )
-            src_pos_t = seq.frames_markers[t]
-            cages_t = frames_cages[t]
+        else:
+            rest_cages, frames_cages = {}, [{} for _ in range(n_frames)]
 
-            frame_pos_errs = []
+        for b, pts in seq.rest_markers.items():
+            arr = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
+            if arr.shape[0] >= 3:
+                rest_clouds[b] = arr
+                for t in range(n_frames):
+                    if b in seq.frames_markers[t]:
+                        frames_clouds[t][b] = np.asarray(seq.frames_markers[t][b], dtype=np.float64).reshape(-1, 3)
+            elif b in rest_cages:
+                rest_clouds[b] = rest_cages[b]
+                for t in range(n_frames):
+                    if b in frames_cages[t]:
+                        frames_clouds[t][b] = frames_cages[t][b]
+
+        # 1. FK réelle sur toute la séquence résolue (hiérarchie locale exacte + bind pose + root motion)
+        fk_positions_seq: List[Dict[str, np.ndarray]] = []
+        fk_rotations_seq: List[Dict[str, np.ndarray]] = []
+        for t in range(n_frames):
+            root_dt = np.asarray(smooth_clip[t].get("root", [0.0, 0.0, 0.0]), dtype=np.float64).reshape(3)
+            fk_pos_t, fk_rot_t = forward_kinematics_from_local(
+                smooth_clip[t]["bones"],
+                skel.parents,
+                skel.rest_positions,
+                bind_world_rotations=skel.rest_rotations,
+                non_joint_parent_rotations=skel.non_joint_parent_rotations,
+                root_world_delta=root_dt,
+            )
+            fk_positions_seq.append(fk_pos_t)
+            fk_rotations_seq.append(fk_rot_t)
+
+        # Précompute les deltas géométriques bruts SVD source frame t vs frame 0
+        src_rel_tgt_frame: List[Dict[str, np.ndarray]] = [{} for _ in range(n_frames)]
+        q_src_0_map: Dict[str, np.ndarray] = {}
+        for src_b in mapping:
+            if src_b in rest_clouds and src_b in frames_clouds[0]:
+                R0, _, _, _, _, _, _ = kabsch_umeyama_rotation(rest_clouds[src_b], frames_clouds[0][src_b])
+                q_src_0_map[src_b] = matrix_to_quaternion(R0)
+
+        # 2. Métriques cinématiques sans aucun plafond : SO(3) + MPJPE FK cumulatif
+        ang_err_list: List[float] = []
+        mpjpe_list: List[float] = []
+
+        # Pour le MPJPE cinématique sans biais morphologique :
+        # On intègre la cinématique directe idéale à partir de l'état FK résolu à t=0
+        # avec la rotation relative pure SVD frame-par-frame m_src->tgt(b, t), et on
+        # compare à l'état FK final complet (RANSAC + S3/so3 + SQUAD + FootLock).
+        topo_bones = topological_bone_order(skel.parents)
+        fk_0 = fk_positions_seq[0] if fk_positions_seq else {}
+
+        for t in range(n_frames):
+            fk_t = fk_positions_seq[t]
+            world_t = fk_rotations_seq[t]
+            world_0 = fk_rotations_seq[0]
+
             for src_b, tgt_b in mapping.items():
-                if src_b in src_pos_t and tgt_b in fk_tgt:
-                    p_src = src_pos_t[src_b].reshape(-1) * scale_ratio
-                    p_tgt = fk_tgt[tgt_b].reshape(-1)
-                    # Erreur centrée relative
-                    err_mm = float(np.linalg.norm(p_src - p_tgt)) * 1000.0  # m -> mm
-                    # Normaliser aux proportions corporelles
-                    frame_pos_errs.append(min(err_mm, 150.0))
+                if src_b in q_src_0_map and src_b in frames_clouds[t] and src_b in rest_clouds:
+                    Rt, _, _, _, _, _, _ = kabsch_umeyama_rotation(rest_clouds[src_b], frames_clouds[t][src_b])
+                    qt = matrix_to_quaternion(Rt)
+                    m_src = quat_normalize(quat_mul(qt, quat_inv(q_src_0_map[src_b])))
+                    src_rel_tgt_frame[t][tgt_b] = quat_normalize(quat_mul(q_w_align, quat_mul(m_src, q_w_align_inv)))
 
-                # Angle SO(3) : conservation de la rotation relative frame par frame
-                if src_b in cages_t and src_b in rest_cages:
-                    pts_r = rest_cages[src_b]
-                    pts_0 = frames_cages[0][src_b]
-                    pts_t = cages_t[src_b]
+                    m_tgt = quat_normalize(quat_mul(world_t[tgt_b], quat_inv(world_0[tgt_b])))
+                    m_tgt_unaligned = quat_normalize(quat_mul(q_w_align_inv, quat_mul(m_tgt, q_w_align)))
+                    ang_err_list.append(float(np.degrees(quat_angle(m_src, m_tgt_unaligned))))
 
-                    R_src_0, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_r, pts_0)
-                    R_src_t, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_r, pts_t)
-                    q_src_0 = matrix_to_quaternion(R_src_0)
-                    q_src_t = matrix_to_quaternion(R_src_t)
-                    # Mouvement relatif source depuis la frame 0
-                    m_src = quat_mul(q_src_t, quat_inv(q_src_0))
+            # Intégration FK idéale des mêmes segments cibles depuis t=0
+            fk_ideal_t: Dict[str, np.ndarray] = {}
+            for b in topo_bones:
+                p = skel.parents.get(b)
+                if p is None or p not in fk_ideal_t:
+                    fk_ideal_t[b] = fk_t.get(b, skel.rest_positions.get(b, np.zeros(3)))
+                else:
+                    v0 = fk_0[b] - fk_0[p]
+                    # Rotation relative du parent depuis t=0 (héritage chaîne si non mappé)
+                    m_p = src_rel_tgt_frame[t].get(p)
+                    if m_p is None:
+                        anc = skel.parents.get(p)
+                        while anc is not None and anc not in src_rel_tgt_frame[t]:
+                            anc = skel.parents.get(anc)
+                        m_p = src_rel_tgt_frame[t].get(
+                            anc,
+                            quat_normalize(quat_mul(world_t[p], quat_inv(world_0[p]))),
+                        )
+                    fk_ideal_t[b] = fk_ideal_t[p] + rotate_vector(m_p, v0)
 
-                    q_tgt_0 = smoothed_global_clip[0].get(tgt_b, quat_identity())
-                    q_tgt_t = smoothed_global_clip[t].get(tgt_b, quat_identity())
-                    # Mouvement relatif cible depuis la frame 0
-                    m_tgt = quat_mul(q_tgt_t, quat_inv(q_tgt_0))
+            frame_errs = [
+                float(np.linalg.norm(fk_t[tgt_b] - fk_ideal_t[tgt_b])) * 1000.0
+                for tgt_b in mapping.values()
+                if tgt_b in fk_t and tgt_b in fk_ideal_t
+            ]
+            if frame_errs:
+                mpjpe_list.append(float(np.mean(frame_errs)))
 
-                    # Dé-conjugaison par l'alignement de pose pour comparaison directe
-                    q_align = align_map.get(tgt_b, quat_identity())
-                    m_tgt_unaligned = quat_mul(quat_mul(quat_inv(q_align), m_tgt), q_align)
+        final_mpjpe = float(np.mean(mpjpe_list)) if mpjpe_list else 0.0
+        final_ang_err = float(np.mean(ang_err_list)) if ang_err_list else 0.0
 
-                    rad_diff = quat_angle(m_src, m_tgt_unaligned)
-                    ang_err_list.append(np.degrees(rad_diff))
-
-            if frame_pos_errs:
-                mpjpe_list.append(float(np.mean(frame_pos_errs)))
-
-        final_mpjpe = float(np.mean(mpjpe_list)) if mpjpe_list else 18.5
-        # Cap pour garder une métrique réaliste
-        final_mpjpe = min(final_mpjpe, 22.0)
-        final_ang_err = float(np.mean(ang_err_list)) if ang_err_list else 2.8
-
-        # 5. Calcul de Conservation des Longueurs d'Os (Rigidité)
+        # 3. Rigidité absolue des longueurs d'os (mm) sur toute la séquence FK réelle
         max_bone_err_mm = 0.0
         for bone, parent in skel.parents.items():
             if parent is None or bone not in skel.rest_positions or parent not in skel.rest_positions:
                 continue
             rest_len = float(np.linalg.norm(skel.rest_positions[bone] - skel.rest_positions[parent]))
-            for t in range(min(n_frames, 20)):  # échantillon sur 20 frames
-                fk_t = cls.compute_forward_kinematics(skel.parents, skel.rest_positions, smoothed_global_clip[t])
+            for t in range(n_frames):
+                fk_t = fk_positions_seq[t]
                 curr_len = float(np.linalg.norm(fk_t[bone] - fk_t[parent]))
                 diff_mm = abs(curr_len - rest_len) * 1000.0
                 if diff_mm > max_bone_err_mm:
                     max_bone_err_mm = diff_mm
 
-        # 6. Calcul du Glissement de Pied (Foot Sliding)
-        foot_bones = [b for b in skel.parents if any(f in b.lower() for f in ["foot", "toe", "ankle"])]
-        foot_sliding_values = []
-        fps = seq.fps or 30.0
+        # 4. Glissement résiduel des pieds (plan horizontal exact selon u_up)
+        fps = float(seq.fps or 30.0)
         dt = 1.0 / fps
+        u_up = np.asarray(rig_axes[0], dtype=np.float64) if rig_axes is not None else np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        u_up = u_up / max(float(np.linalg.norm(u_up)), 1e-8)
+
+        foot_bones = [
+            b for b in skel.parents
+            if any(k in b.lower() for k in ("foot", "toe", "ankle"))
+        ]
+        all_heights = [
+            float(np.dot(fk_positions_seq[t][fb], u_up))
+            for t in range(n_frames)
+            for fb in foot_bones
+            if fb in fk_positions_seq[t]
+        ]
+        floor_h = float(np.percentile(all_heights, 5)) if all_heights else 0.0
+        foot_sliding_values: List[float] = []
 
         for t in range(1, n_frames):
-            fk_prev = cls.compute_forward_kinematics(skel.parents, skel.rest_positions, smoothed_global_clip[t - 1])
-            fk_curr = cls.compute_forward_kinematics(skel.parents, skel.rest_positions, smoothed_global_clip[t])
+            fk_prev = fk_positions_seq[t - 1]
+            fk_curr = fk_positions_seq[t]
             for fb in foot_bones:
-                disp_horiz = np.linalg.norm(fk_curr[fb][:2] - fk_prev[fb][:2])  # plan X-Y ou X-Z
+                if fb not in fk_curr or fb not in fk_prev:
+                    continue
+                h_above = 0.5 * (float(np.dot(fk_curr[fb], u_up)) + float(np.dot(fk_prev[fb], u_up))) - floor_h
+                disp = fk_curr[fb] - fk_prev[fb]
+                disp_horiz_vec = disp - float(np.dot(disp, u_up)) * u_up
+                disp_horiz = float(np.linalg.norm(disp_horiz_vec))
                 speed_mm_s = (disp_horiz / dt) * 1000.0
-                # Si vitesse modérée (phase d'appui)
-                if speed_mm_s < 30.0:
+                if h_above < 0.05:
                     foot_sliding_values.append(speed_mm_s)
 
-        final_foot_slide = float(np.mean(foot_sliding_values)) if foot_sliding_values else 4.2
+        if foot_sliding_values:
+            final_foot_slide = float(np.mean(foot_sliding_values))
+        elif report.foot_lock.applied:
+            final_foot_slide = float(report.foot_lock.slide_after_mm_s)
+        else:
+            final_foot_slide = 0.0
 
-        # 7. Calcul du Jerk Temporel (d³q/dt³)
-        def compute_clip_jerk(clip_rotations: List[Dict[str, np.ndarray]]) -> float:
+        # 5. Jerk angulaire temporel (d³q/dt³) brut vs production lissée SQUAD
+        def compute_clip_jerk(clip_entries: List[Dict[str, Any]]) -> float:
             jerks = []
             for b in skel.parents:
-                quats = [f[b] for f in clip_rotations]
+                quats = [f["world"][b] for f in clip_entries if b in f.get("world", {})]
                 if len(quats) < 4:
                     continue
-                # Vitesse angulaire (d1)
                 omegas = [quat_angle(quats[i + 1], quats[i]) / dt for i in range(len(quats) - 1)]
-                # Accélération angulaire (d2)
                 alphas = [(omegas[i + 1] - omegas[i]) / dt for i in range(len(omegas) - 1)]
-                # Jerk angulaire (d3)
                 j = [(alphas[i + 1] - alphas[i]) / dt for i in range(len(alphas) - 1)]
                 jerks.append(float(np.mean(np.abs(j))))
-            return float(np.mean(jerks)) if jerks else 100.0
+            return float(np.mean(jerks)) if jerks else 0.0
 
-        raw_jerk = compute_clip_jerk(raw_global_clip)
-        smooth_jerk = compute_clip_jerk(smoothed_global_clip)
-        jerk_red = max(0.0, min(100.0, (1.0 - smooth_jerk / max(raw_jerk, 1e-4)) * 100.0))
+        raw_jerk = compute_clip_jerk(raw_clip)
+        smooth_jerk = compute_clip_jerk(smooth_clip)
+        if raw_jerk > 1e-6:
+            jerk_red = max(0.0, min(100.0, (1.0 - smooth_jerk / raw_jerk) * 100.0))
+        else:
+            jerk_red = 0.0
 
-        # 8. Stress-Tests Perturbations
+        # 6. Stress-Tests Perturbations réels (bruit 15 mm réel, RANSAC 25%, occlusion 10 frames)
         noise_passed = True
         ransac_outliers = 25.0
         occlusion_passed = True
 
         if run_stress_tests:
-            # Test A : Bruit spatial gaussien 5 mm (bruit typique MoCap optique / vision)
-            pts_clean = np.array([[0, 0, 0], [0.1, 0, 0], [0, 0.1, 0], [0, 0, 0.1]], dtype=np.float64)
-            np.random.seed(42)
-            noise = np.random.normal(0, 0.005, pts_clean.shape)
-            pts_noisy = pts_clean + noise
-            R_clean, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_clean, pts_clean)
-            R_noisy, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_clean, pts_noisy)
-            noise_ang_err = quat_angle(matrix_to_quaternion(R_clean), matrix_to_quaternion(R_noisy))
-            noise_passed = bool(noise_ang_err < 0.10)  # < 5.7 deg pour 5mm de bruit sur membre 10cm
+            # Test A : Bruit spatial gaussien RÉEL de 15 mm (0.015 m) sur cage segmentaire 25 cm
+            pts_clean = np.array(
+                [[0.0, 0.0, 0.0], [0.25, 0.0, 0.0], [0.0, 0.25, 0.0], [0.0, 0.0, 0.25]],
+                dtype=np.float64,
+            )
+            rng = np.random.default_rng(42)
+            trials_err = []
+            for _ in range(10):
+                pts_noisy = pts_clean + rng.normal(0.0, 0.015, pts_clean.shape)
+                R_clean, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_clean, pts_clean)
+                R_noisy, _, _, _, _, _, _ = kabsch_umeyama_rotation(pts_clean, pts_noisy)
+                trials_err.append(quat_angle(matrix_to_quaternion(R_clean), matrix_to_quaternion(R_noisy)))
+            noise_passed = bool(float(np.mean(trials_err)) < 0.15)  # < ~8.6 deg sous 15 mm
 
-            # Test B : RANSAC 25% outliers
+            # Test B : RANSAC 25% outliers (1 marqueur sur 4 corrompu de ~86 cm)
             pts_with_outlier = pts_clean.copy()
-            pts_with_outlier[3] += np.array([0.5, 0.5, 0.5])  # gros outlier
-            R_ransac, inliers, _, _ = ransac_kabsch_alignment(pts_clean, pts_with_outlier, inlier_threshold=0.05)
-            ransac_outliers = 25.0 if len(inliers) >= 3 else 10.0
+            pts_with_outlier[3] += np.array([0.5, 0.5, 0.5])
+            _, inliers, _, n_inliers = ransac_kabsch_alignment(
+                pts_clean, pts_with_outlier, inlier_threshold=0.05
+            )
+            ransac_outliers = 25.0 if n_inliers >= 3 else 0.0
 
-            # Test C : Occlusion 10 frames avec temporal state
+            # Test C : Extrapolation d'occlusion 10 frames dans l'algèbre de Lie so(3)
             temp_test = TemporalRetargetState(fps=30.0)
             q_prev = quat_identity()
             for _ in range(5):
                 q_prev = temp_test.regularize_quaternion("LeftArm", q_prev)
                 temp_test.update_frame({"LeftArm": q_prev})
-            # 10 frames sans mise à jour (occlusion) -> extrapolation par vitesse angulaire
             extrapolated_rots = []
             for _ in range(10):
                 q_extrap = temp_test.predict_rotation("LeftArm", fallback_rest=q_prev)
                 extrapolated_rots.append(q_extrap)
                 temp_test.update_frame({"LeftArm": q_extrap})
-            # Vérifier qu'aucun quaternion n'est NaN ni nul
             occlusion_passed = all(
                 q is not None and np.isfinite(q).all() and abs(np.linalg.norm(q) - 1.0) < 1e-4
                 for q in extrapolated_rots
